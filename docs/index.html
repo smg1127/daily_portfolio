@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Portfolio</title>
+<style>
+:root{--teal:#008c8c;--head:#fff5d9;--line:#cfcfcf}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.5 -apple-system,"Malgun Gothic",sans-serif;color:#222;background:#f6f7f7}
+header{background:#fff;border-bottom:3px solid var(--teal);padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+h1{font-size:20px;margin:0 8px 0 0}
+#status{color:#555;flex:1;min-width:260px}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+button.main{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:700}
+button.small{padding:1px 7px;font-size:11px;white-space:nowrap}
+nav{padding:10px 20px 0;display:flex;gap:6px}
+nav button.on{background:#222;color:#fff}
+main{padding:12px 20px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+@media(max-width:1200px){.cols{grid-template-columns:1fr}}
+section{background:#fff;border-radius:8px;padding:12px;overflow-x:auto}
+h2{color:var(--teal);font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+table{width:100%;border-collapse:collapse}
+th{background:var(--head);font-weight:600;white-space:nowrap}
+th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}
+td.name{font-weight:700;white-space:pre-line;min-width:105px}
+td.pt{text-align:left;font-size:11.5px;min-width:200px;white-space:pre-line}
+.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.up{color:#c62828}.down{color:#1565c0}.new{color:var(--teal);font-weight:700}.warn{color:#b26a00;font-size:11px}
+dialog{border:0;border-radius:10px;width:min(560px,94vw);box-shadow:0 8px 40px #0004}
+label{display:block;margin:8px 0;font-weight:600}
+input,textarea,select{width:100%;font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;font-weight:400}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.hint{font-weight:400;color:#666;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Daily Portfolio</h1>
+  <div id="status">불러오는 중…</div>
+  <button id="reload">새로고침</button>
+  <button id="fetchNow">지금 시세 받아오기</button>
+  <button id="word" class="main">하나형식(워드)</button>
+  <button id="settings">설정·백업</button>
+</header>
+<nav><button data-tab="now" class="on">현재 포트폴리오</button><button data-tab="hist">편입·편출 이력</button></nav>
+<main id="view"></main>
+
+<dialog id="edit"><form method="dialog">
+  <h3 id="editTitle"></h3>
+  <label>티커(종목코드)<input id="fTicker" required></label>
+  <label>종목 표시명 <span class="hint">워드에 그대로 들어갑니다. 줄바꿈 가능. 국내는 비우면 자동, 미국은 "(미국 대형&#10;퀄리티 주식)" 처럼 둘째 줄부터 설명</span><textarea id="fName" rows="3"></textarea></label>
+  <label>편입일<input id="fDate" type="date" required></label>
+  <label>기준가 <span class="hint">비우면 편입일 기준 종가를 자동 입력</span><input id="fBase" type="number" step="any" min="0"></label>
+  <label>투자 포인트 <span class="hint">한 줄이 글머리(•) 하나</span><textarea id="fPoint" rows="7"></textarea></label>
+  <div class="row"><button value="cancel" formnovalidate>취소</button><button value="ok" class="main">저장</button></div>
+</form></dialog>
+
+<dialog id="conf"><form method="dialog">
+  <h3>설정·백업</h3>
+  <label>워드 양식(hana_template.docx) <span class="hint" id="tplState"></span><input id="tpl" type="file" accept=".docx"></label>
+  <label>백업 가져오기 <span class="hint">현재 목록을 덮어씁니다</span><input id="imp" type="file" accept=".json"></label>
+  <button type="button" id="exp">백업 내보내기</button>
+  <label>GitHub 토큰 <span class="hint">"지금 시세 받아오기"용. 이 브라우저에만 저장</span><input id="token" type="password" autocomplete="off"></label>
+  <div class="row"><button value="ok" class="main">닫기</button></div>
+</form></dialog>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

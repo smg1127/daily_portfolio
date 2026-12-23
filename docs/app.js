@@ -1,0 +1,281 @@
+"use strict";
+// 보유 종목·투자포인트·워드 양식은 이 브라우저(localStorage)에만 저장된다.
+const REPO = "smg1127/daily_portfolio";
+// KRX 휴장일. 해마다 추가해야 한다.
+const HOLIDAYS = new Set(("2026-12-25 2026-12-31 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 " +
+  "2027-07-19 2027-08-16 2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27 2027-12-31").split(" "));
+const MK = {kr: "국내 ETF", us: "Global ETF"};
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert("브라우저 저장에 실패했습니다. 백업을 내보내 주세요."); } }
+};
+let pf = store.get("dp.pf", {active: [], history: []});
+let data = {kr: null, us: null};
+let tab = "now";
+const save = () => store.set("dp.pf", pf);
+
+function nextBizDay(iso) {
+  const d = new Date(iso + "T00:00:00Z");
+  do d.setUTCDate(d.getUTCDate() + 1);
+  while (d.getUTCDay() % 6 === 0 || HOLIDAYS.has(d.toISOString().slice(0, 10)));
+  return d.toISOString().slice(0, 10);
+}
+const krDay = () => data.kr.dates.at(-1);                 // 작성일 K
+const fileName = () => "ETF_Portfolio_" + nextBizDay(krDay()).slice(5).replace("-", "");
+
+// 작성일/편입일 D 에 대응하는 종가: 국내 = D 당일, 미국 = D 전 마지막 거래일
+function closeFor(m, ticker, D) {
+  const src = data[m]; if (!src) return null;
+  const e = src.etf[ticker]; if (!e) return null;
+  let i = -1;
+  src.dates.forEach((d, n) => { if (m === "kr" ? d === D : d < D) i = n; });
+  return i < 0 || e.c[i] == null ? null : {date: src.dates[i], price: e.c[i]};
+}
+// 편입일의 종가가 확정되면 기준가를 고정한다 (장중 값은 고정하지 않음)
+function fixBases() {
+  if (!data.kr) return;
+  let changed = false;
+  for (const it of [...pf.active, ...pf.history]) {
+    const fill = (date, key) => {
+      if (it[key] != null || !date || date > krDay() || (it.market === "kr" && data.kr.intraday && date === krDay())) return;
+      const c = closeFor(it.market, it.ticker, date);
+      if (c) { it[key] = c.price; it[key + "Date"] = c.date; changed = true; }
+    };
+    fill(it.date, "base");
+    if (it.out) fill(it.out, "exit");
+  }
+  if (changed) save();
+}
+
+const fmt = (m, v) => v == null ? "-" : m === "kr" ? Math.round(v).toLocaleString("en-US") : v.toFixed(2);
+const dot = d => d.replaceAll("-", ".");
+function pct(base, last) {
+  if (base == null || last == null) return "-";
+  const r = (last / base - 1) * 100;
+  return (Math.abs(r) < 0.05 ? 0 : r).toFixed(1) + "%";
+}
+// 표 한 줄에 들어갈 값 (화면과 워드가 같이 사용)
+function rowOf(it) {
+  const prev = closeFor(it.market, it.ticker, krDay());
+  // 편입일 종가가 아직 없으면(당일 장중 편입 등) 현재 값을 임시 기준가로 보여 준다
+  const pending = it.base == null;
+  const base = pending ? closeFor(it.market, it.ticker, it.date > krDay() ? krDay() : it.date)?.price ?? null : it.base;
+  const isNew = it.date >= krDay() || (it.baseDate && prev && it.baseDate >= prev.date);
+  const e = data[it.market]?.etf[it.ticker];
+  let warn = "";
+  if (!prev) warn = "시세 없음: 티커를 확인하세요";
+  else if (it.baseDate) {
+    const i = data[it.market].dates.indexOf(it.baseDate);
+    const now = i >= 0 ? e.c[i] : null;
+    if (now && Math.abs(now / it.base - 1) > 0.2) warn = "분할·병합 가능성: 기준가 확인";
+  }
+  let name = it.name?.trim();
+  if (!name) name = it.market === "kr" ? (e?.n ?? it.ticker).replace(/ /, "\n") : it.ticker;
+  if (!name.includes(it.ticker)) name += `\n(${it.ticker})`;
+  return {name, date: dot(it.date), base: fmt(it.market, base), prev: fmt(it.market, prev?.price),
+          ret: isNew ? "신규편입" : pct(base, prev?.price), points: (it.point || "").split("\n").map(s => s.replace(/^\s*[•·\-]\s*/, "").trim()).filter(Boolean), warn};
+}
+
+function render() {
+  const view = $("#view"); view.replaceChildren();
+  if (!data.kr) { view.textContent = "시세 데이터가 아직 없습니다. GitHub의 Actions 탭에서 Update prices를 all로 한 번 실행해 주세요."; return; }
+  const usLast = data.us?.dates.filter(d => d < krDay()).at(-1) ?? "없음";
+  $("#status").textContent = `파일명 ${fileName()} · 국내 ${krDay()} ${data.kr.intraday ? "장중 현재가" : "종가"} · 미국 ${usLast} 종가 · 수집 ${data.kr.generated_at.slice(5, 16).replace("T", " ")}`;
+  if (tab === "hist") return renderHist(view);
+  const cols = el("div", {className: "cols"});
+  for (const m of ["kr", "us"]) {
+    const t = el("table");
+    t.append(el("tr", {}, ...["종목", "편입일", "기준가", "전일종가", "수익률", "투자 포인트", ""].map(h => el("th", {textContent: h}))));
+    for (const it of pf.active.filter(x => x.market === m)) {
+      const r = rowOf(it);
+      const pt = el("div", {className: "clamp", textContent: r.points.map(p => "• " + p).join("\n"), title: "눌러서 펼치기"});
+      pt.onclick = () => pt.classList.toggle("clamp");
+      const cls = r.ret === "신규편입" ? "new" : r.ret.startsWith("-") ? (r.ret === "-" ? "" : "down") : "up";
+      t.append(el("tr", {},
+        el("td", {className: "name"}, r.name, ...(r.warn ? [el("div", {className: "warn", textContent: r.warn})] : [])),
+        el("td", {className: "num", textContent: r.date}), el("td", {className: "num", textContent: r.base}),
+        el("td", {className: "num", textContent: r.prev}), el("td", {className: "num " + cls, textContent: r.ret}),
+        el("td", {className: "pt"}, pt),
+        el("td", {}, el("button", {className: "small", textContent: "수정", onclick: () => openEdit(m, it)}),
+                     el("button", {className: "small", textContent: "편출", onclick: () => remove(it)}))));
+    }
+    cols.append(el("section", {}, el("h2", {}, MK[m], el("button", {textContent: "+ 종목 편입", onclick: () => openEdit(m)})), t));
+  }
+  view.append(cols);
+}
+
+function renderHist(view) {
+  const events = [...pf.active, ...pf.history].flatMap(it =>
+    [{d: it.date, type: "편입", it}, ...(it.out ? [{d: it.out, type: "편출", it}] : [])]).sort((a, b) => b.d.localeCompare(a.d));
+  const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
+  view.append(el("section", {}, el("h2", {textContent: "편출 종목 (투자 포인트 보관)"}),
+    table(["시장", "종목", "편입일", "편출일", "기준가", "편출가", "수익률", "투자 포인트", ""], pf.history.map(it => {
+      const name = rowOf(it).name;
+      return el("tr", {}, ...[MK[it.market]].map(x => el("td", {textContent: x})), el("td", {className: "name", textContent: name}),
+        ...[dot(it.date), dot(it.out), fmt(it.market, it.base), fmt(it.market, it.exit), pct(it.base, it.exit)].map(x => el("td", {className: "num", textContent: x})),
+        el("td", {className: "pt", textContent: it.point}),
+        el("td", {}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(it.market, null, it)})));
+    }))),
+    el("br"), el("section", {}, el("h2", {textContent: "변경 기록"}), table(["날짜", "구분", "시장", "종목"],
+      events.map(e => el("tr", {}, ...[dot(e.d), e.type, MK[e.it.market], e.it.ticker].map(x => el("td", {textContent: x})))))));
+}
+
+function openEdit(market, item, from) {
+  const src = item || from;
+  $("#editTitle").textContent = `${MK[market]} ${item ? "수정" : from ? "재편입" : "편입"}`;
+  $("#fTicker").value = src?.ticker ?? ""; $("#fName").value = src?.name ?? ""; $("#fPoint").value = src?.point ?? "";
+  $("#fDate").value = item?.date ?? (data.kr ? krDay() : new Date().toLocaleDateString("sv"));
+  $("#fBase").value = item?.base ?? "";
+  const dlg = $("#edit"); dlg.returnValue = "";
+  dlg.onclose = () => {
+    if (dlg.returnValue !== "ok") return;
+    const ticker = $("#fTicker").value.trim().toUpperCase(), date = $("#fDate").value;
+    if (pf.active.some(x => x !== item && x.market === market && x.ticker === ticker)) return alert("이미 편입된 종목입니다.");
+    const next = {market, ticker, date, name: $("#fName").value.trim(), point: $("#fPoint").value.trim()};
+    const base = $("#fBase").value;
+    const same = item && item.ticker === ticker && item.date === date && String(item.base ?? "") === base;
+    if (same) Object.assign(next, {base: item.base, baseDate: item.baseDate});
+    else if (base && !(item && (item.ticker !== ticker || item.date !== date) && String(item.base) === base)) next.base = Number(base);
+    if (item) pf.active[pf.active.indexOf(item)] = next; else pf.active.push(next);
+    save(); fixBases(); render();
+  };
+  dlg.showModal();
+}
+
+function remove(it) {
+  const d = prompt(`${it.ticker} 편출일 (YYYY-MM-DD)\n투자 포인트는 이력에 보관됩니다.`, krDay());
+  if (d === null) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < it.date) return alert("날짜를 확인해 주세요.");
+  pf.active.splice(pf.active.indexOf(it), 1);
+  pf.history.unshift({...it, out: d});
+  save(); fixBases(); render();
+}
+
+// ---------------- 워드(하나형식) ----------------
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const kids = (n, name) => [...n.childNodes].filter(c => c.namespaceURI === W && c.localName === name);
+const textOf = n => [...n.getElementsByTagNameNS(W, "t")].map(t => t.textContent).join("");
+
+// 첫 문단의 서식(글꼴·글머리)을 그대로 두고 글자만 바꾼다
+function setCell(tc, paragraphs) {
+  const doc = tc.ownerDocument, ps = kids(tc, "p"), proto = ps[0];
+  const rPr = proto.getElementsByTagNameNS(W, "r")[0]?.getElementsByTagNameNS(W, "rPr")[0];
+  ps.forEach(p => p.remove());
+  for (const text of paragraphs.length ? paragraphs : [""]) {
+    const p = proto.cloneNode(false);
+    kids(proto, "pPr").forEach(x => p.appendChild(x.cloneNode(true)));
+    const r = doc.createElementNS(W, "w:r");
+    if (rPr) r.appendChild(rPr.cloneNode(true));
+    text.split("\n").forEach((line, i) => {
+      if (i) r.appendChild(doc.createElementNS(W, "w:br"));
+      const t = doc.createElementNS(W, "w:t");
+      t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+      t.textContent = line; r.appendChild(t);
+    });
+    p.appendChild(r); tc.appendChild(p);
+  }
+}
+
+async function buildWord(templateB64) {
+  const zip = await JSZip.loadAsync(templateB64, {base64: true});
+  const xml = new DOMParser().parseFromString(await zip.file("word/document.xml").async("string"), "application/xml");
+  const tables = [...xml.getElementsByTagNameNS(W, "tbl")].filter(t => {
+    const row = kids(t, "tr")[1]; return row && textOf(kids(row, "tc")[0]).trim() === "종목";
+  });
+  if (tables.length !== 2) throw new Error("양식에서 국내·Global 표를 찾지 못했습니다.");
+  ["kr", "us"].forEach((m, n) => {
+    const rows = kids(tables[n], "tr"), proto = rows[2], foot = rows.at(-1);
+    rows.slice(2, -1).forEach(r => r.remove());
+    for (const it of pf.active.filter(x => x.market === m)) {
+      const r = rowOf(it), row = proto.cloneNode(true), c = kids(row, "tc");
+      [[r.name], [r.date], [r.base], [r.prev], [r.ret], r.points].forEach((v, i) => setCell(c[i], v));
+      tables[n].insertBefore(row, foot);
+    }
+  });
+  // 표 사이의 '페이지 나누기'는 다음 문단의 '앞에서 페이지 나누기'로 바꾼다 (첫 표가 조금 길어져도 빈 쪽이 생기지 않게)
+  for (const br of [...xml.getElementsByTagNameNS(W, "br")].filter(b => b.getAttributeNS(W, "type") === "page")) {
+    const p = br.parentNode.parentNode, next = p.nextSibling;
+    if (next?.localName !== "p") continue;
+    p.remove();   // 나누기만 있던 빈 문단도 없앤다
+    const pPr = kids(next, "pPr")[0];
+    pPr.insertBefore(xml.createElementNS(W, "w:pageBreakBefore"), kids(pPr, "pStyle")[0]?.nextSibling ?? pPr.firstChild);
+  }
+  zip.file("word/document.xml", new XMLSerializer().serializeToString(xml));
+  return zip.generateAsync({type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+}
+
+function download(blob, name) {
+  const a = el("a", {href: URL.createObjectURL(blob), download: name});
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ---------------- 데이터 ----------------
+async function load() {
+  const get = async m => { const r = await fetch(`data/${m}.json?t=${Date.now()}`, {cache: "no-store"}); return r.ok ? r.json() : null; };
+  try {
+    [data.kr, data.us] = await Promise.all([get("kr"), get("us")]);
+    fixBases(); render();
+  } catch (e) { $("#status").textContent = "데이터를 불러오지 못했습니다. 잠시 후 새로고침해 주세요."; }
+}
+
+async function fetchNow() {
+  const token = store.get("dp.token", "");
+  if (!token) return alert("설정·백업에서 GitHub 토큰을 먼저 입력해 주세요.");
+  const btn = $("#fetchNow"), before = data.kr?.generated_at;
+  btn.disabled = true; btn.textContent = "받는 중…";
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/update.yml/dispatches`, {
+      method: "POST", headers: {Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json"},
+      body: JSON.stringify({ref: "main", inputs: {market: "kr"}})});
+    if (!r.ok) throw new Error(`요청 실패 (${r.status}). 토큰 권한을 확인해 주세요.`);
+    for (let i = 0; i < 36; i++) {
+      await new Promise(ok => setTimeout(ok, 10000));
+      await load();
+      if (data.kr && data.kr.generated_at !== before) return;
+    }
+    alert("6분 안에 새 데이터가 오지 않았습니다. GitHub Actions 탭을 확인해 주세요.");
+  } catch (e) { alert(e.message); }
+  finally { btn.disabled = false; btn.textContent = "지금 시세 받아오기"; }
+}
+
+$("#reload").onclick = load;
+$("#fetchNow").onclick = fetchNow;
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab; document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b)); render();
+});
+$("#word").onclick = async () => {
+  const tpl = store.get("dp.tpl", null);
+  if (!tpl) return alert("설정·백업에서 워드 양식을 먼저 올려 주세요.");
+  if (!data.kr || !data.us) return alert("시세 데이터가 없습니다.");
+  const issues = pf.active.filter(it => rowOf(it).warn).map(it => `${it.ticker}: ${rowOf(it).warn}`);
+  if (data.kr.intraday) issues.push("국내는 장중 현재가입니다 (확정 종가 아님).");
+  if (issues.length && !confirm(issues.join("\n") + "\n\n그래도 내려받을까요?")) return;
+  try { download(await buildWord(tpl), fileName() + ".docx"); } catch (e) { alert(e.message); }
+};
+$("#settings").onclick = () => {
+  $("#token").value = store.get("dp.token", "");
+  $("#tplState").textContent = store.get("dp.tpl", null) ? "등록됨" : "아직 없음";
+  $("#conf").showModal();
+};
+$("#token").onchange = e => store.set("dp.token", e.target.value.trim());
+$("#tpl").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { store.set("dp.tpl", rd.result.split(",")[1]); $("#tplState").textContent = "등록됨"; };
+  rd.readAsDataURL(f); e.target.value = "";
+};
+$("#exp").onclick = () => download(new Blob([JSON.stringify(pf, null, 1)], {type: "application/json"}), `portfolio_backup_${new Date().toLocaleDateString("sv")}.json`);
+$("#imp").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (!Array.isArray(j.active) || !Array.isArray(j.history)) throw 0;
+    if (pf.active.length && !confirm("현재 목록을 백업 파일 내용으로 덮어쓸까요?")) return;
+    pf = j; save(); fixBases(); render(); $("#conf").close();
+  } catch { alert("백업 파일 형식이 아닙니다."); }
+};
+load();
