@@ -1,0 +1,45 @@
+name: Update prices
+
+on:
+  schedule:                       # 예비용. 정시 실행은 cron-job.org 가 담당
+    - cron: "35 6 * * 1-5"        # 15:35 KST
+    - cron: "0 23 * * 0-4"        # 08:00 KST (월~금)
+  workflow_dispatch:
+    inputs:
+      market:
+        description: "kr = 국내 (끝난 뒤 미국도 확인) / us = 미국 / all = 전체 다시 받기"
+        default: "kr"
+        type: choice
+        options: [kr, us, all]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-prices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MARKET: ${{ github.event.inputs.market || (github.event.schedule == '0 23 * * 0-4' && 'all') || 'kr' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+
+      # 국내를 먼저 받아 바로 게시한다 (15:40 전에 보이도록)
+      - name: 국내
+        if: env.MARKET != 'us'
+        run: |
+          python scripts/build_data.py --market kr ${{ env.MARKET == 'all' && '--full' || '' }}
+          bash scripts/publish.sh kr
+
+      - name: 미국
+        if: always()
+        run: |
+          python scripts/build_data.py --market us ${{ env.MARKET == 'all' && '--full' || '' }}
+          bash scripts/publish.sh us
