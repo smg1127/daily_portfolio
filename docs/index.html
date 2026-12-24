@@ -32,8 +32,8 @@ label.datebox select{width:auto;min-width:210px;background:#fff;padding:7px 10px
 main{padding:16px 28px 32px}
 .past{background:#eef4ff;border:1px solid #c9dafc;border-radius:10px;padding:10px 16px;margin-bottom:14px}
 .past button{margin-left:12px;padding:3px 12px}
-.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
-@media(max-width:1500px){.cols{grid-template-columns:minmax(0,1fr)}}
+.cols{display:flex;flex-direction:column;gap:20px;align-items:safe center}
+.cols section{max-width:100%}
 section{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;overflow-x:auto}
 h2{color:var(--teal);font-size:17px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center}
 h2 button{font-size:13px;font-weight:400}
@@ -66,6 +66,22 @@ button.hit:hover{background:var(--head)}
 section.gap{margin-bottom:20px}
 td.out{color:#c62828}
 summary{cursor:pointer;color:var(--sub);margin-bottom:10px}
+/* 현재 포트폴리오 표: 워드 양식과 같은 비율(--u = 워드의 1pt)로 그려 줄바꿈을 맞춘다 */
+table.word{--u:2px;table-layout:fixed;width:calc(511.1 * var(--u));font-family:"하나 UL","하나UL","Malgun Gothic",sans-serif;font-kerning:none;color:#000}
+table.word.edit{width:calc(511.1 * var(--u) + 56px)}
+.word col.c0{width:calc(70.65 * var(--u))}.word col.c1{width:calc(39.2 * var(--u))}.word col.c2{width:calc(42.2 * var(--u))}
+.word col.c3{width:calc(42.25 * var(--u))}.word col.c4{width:calc(40.75 * var(--u))}.word col.c5{width:calc(276.05 * var(--u))}.word col.c6{width:56px}
+.word th{font-size:calc(8.5 * var(--u));padding:calc(4 * var(--u)) calc(1.4 * var(--u));border:1px solid #d5d5d5;border-top-color:#808080;border-bottom-color:#808080}
+.word td{padding:calc(3 * var(--u)) calc(1.4 * var(--u));border:1px solid #d5d5d5;border-top-color:#808080;border-bottom-color:#808080;font-size:calc(8 * var(--u));color:#000;line-height:calc(12 * var(--u))}
+.word td.name{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;min-width:0;letter-spacing:calc(-.5 * var(--u));line-height:calc(11 * var(--u))}
+.word td.ret.up{color:#c62828}.word td.ret.down{color:#1565c0}.word td.ret.new{color:var(--teal)}
+.word td.pt{min-width:0;font-size:calc(8 * var(--u));line-height:calc(12 * var(--u))}
+.word td.tools{width:auto;min-width:0;font-family:"Pretendard",-apple-system,"Malgun Gothic",sans-serif;line-height:1.4}
+/* 장평 97%, 자간 -0.2pt, 내어쓰기와 양쪽 맞춤 */
+.wp{position:relative;width:calc(264.2 * var(--u) / .97);margin-left:calc(9.05 * var(--u));margin-right:calc(-9 * var(--u));transform:scaleX(.97);transform-origin:left;
+  letter-spacing:calc(-.206 * var(--u));word-break:keep-all;overflow-wrap:break-word;text-align:justify}
+.wp::before{content:"•";position:absolute;left:calc(-6.5 * var(--u));color:#006c64;font-size:calc(10 * var(--u))}
+.bl{word-break:keep-all}
 </style>
 </head>
 <body>

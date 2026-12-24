@@ -309,13 +309,14 @@ function render() {
     el("button", {textContent: "최신으로 돌아가기", onclick: () => { viewDate = null; render(); }})));
   const cols = el("div", {className: "cols"});
   for (const m of ["kr", "us"]) {
-    const t = el("table", {className: "main-table"});
+    // 칸 너비는 워드 양식의 표 그대로 (pt 단위)
+    const t = el("table", {className: "main-table word" + (viewDate ? "" : " edit")},
+      el("colgroup", {}, ...[70.65, 39.2, 42.2, 42.25, 40.75, 276.05, ...(viewDate ? [] : [0])].map((w, i) => el("col", {className: "c" + i}))));
     t.append(el("tr", {}, ...["종목", "편입일", "기준가", "전일종가", "수익률", "투자 포인트", ...(viewDate ? [] : [""])].map(h => el("th", {textContent: h}))));
     const items = itemsFor(m);
     for (const it of items) {
       const r = rowOf(it);
-      const pt = el("div", {className: "clamp", title: "눌러서 펼치기"}, ...r.points.map(p => el("div", {className: "bl", textContent: "• " + p})));
-      pt.onclick = () => pt.classList.toggle("clamp");
+      const pt = el("div", {}, ...r.points.map(p => el("div", {className: "wp", textContent: p})));
       const cls = r.ret === "신규편입" ? "new" : r.ret.startsWith("-") ? (r.ret === "-" ? "" : "down") : "up";
       t.append(el("tr", {pfItem: it},
         el("td", {className: "name"}, r.name, ...(r.warn ? [el("div", {className: "warn", textContent: r.warn})] : [])),
