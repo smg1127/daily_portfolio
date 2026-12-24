@@ -336,7 +336,7 @@ function render() {
 
 function renderHist(view) {
   const table = (heads, rows) => el("table", {className: "main-table"}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
-  const nameOf = it => rowOf(it).name.replace(new RegExp(`\\n?\\(${it.ticker}\\)`), "").replace(it.market === "us" ? it.ticker : "", "").trim().replace(/^\((.*)\)$/s, "$1").replace(/\n/g, " ");
+  const nameOf = it => rowOf(it).name.replace(new RegExp(`\\n?\\(${it.ticker}\\)`), "").replace(it.market === "us" ? it.ticker : "", "").trim().replace(/^\((.*)\)$/s, "$1");
   for (const m of ["kr", "us"]) {
     const rows = pf.history.filter(x => x.market === m).sort((a, b) => b.out.localeCompare(a.out)).map(it => {
       const pt = el("div", {className: "clamp", title: "눌러서 펼치기"}, ...rowOf(it).points.map(p => el("div", {className: "bl", textContent: "• " + p})));
