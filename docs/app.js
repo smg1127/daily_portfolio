@@ -309,7 +309,7 @@ function render() {
     el("button", {textContent: "최신으로 돌아가기", onclick: () => { viewDate = null; render(); }})));
   const cols = el("div", {className: "cols"});
   for (const m of ["kr", "us"]) {
-    const t = el("table", {className: "main-table"});
+    const t = el("table", {className: "main-table cards now"});
     t.append(el("tr", {}, ...["종목", "편입일", "기준가", "전일종가", "수익률", "투자 포인트", ...(viewDate ? [] : [""])].map(h => el("th", {textContent: h}))));
     const items = itemsFor(m);
     for (const it of items) {
@@ -335,7 +335,7 @@ function render() {
 }
 
 function renderHist(view) {
-  const table = (heads, rows) => el("table", {className: "main-table"}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
+  const table = (heads, rows, cls = "") => el("table", {className: "main-table " + cls}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
   const nameOf = it => rowOf(it).name.replace(new RegExp(`\\n?\\(${it.ticker}\\)`), "").replace(it.market === "us" ? it.ticker : "", "").trim().replace(/^\((.*)\)$/s, "$1");
   for (const m of ["kr", "us"]) {
     const rows = pf.history.filter(x => x.market === m).sort((a, b) => b.out.localeCompare(a.out)).map(it => {
@@ -349,7 +349,7 @@ function renderHist(view) {
           el("button", {className: "small", textContent: "삭제", onclick: () => purge(it)})));
     });
     view.append(el("section", {className: "gap"}, el("h2", {textContent: `${MK[m]} 편출 종목 (${rows.length})`}),
-      table(["티커", m === "kr" ? "종목명" : "기초자산", "편입일", "편출일", "기준가", "편출가", "수익률", "투자 포인트", ""], rows)));
+      table(["티커", m === "kr" ? "종목명" : "기초자산", "편입일", "편출일", "기준가", "편출가", "수익률", "투자 포인트", ""], rows, "cards old")));
   }
   const events = [...pf.active, ...pf.history].flatMap(it =>
     [{d: it.date, type: "편입", it}, ...(it.out ? [{d: it.out, type: "편출", it}] : [])]).sort((a, b) => b.d.localeCompare(a.d));
