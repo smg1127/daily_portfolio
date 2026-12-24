@@ -1,13 +1,18 @@
 name: Update prices
 
 on:
-  schedule:                       # 예비용. 정시 실행은 cron-job.org 가 담당
-    - cron: "35 6 * * 1-5"        # 15:35 KST
-    - cron: "0 23 * * 0-4"        # 08:00 KST (월~금)
+  schedule:                              # 시각은 UTC. 괄호는 한국시간
+    - cron: "1-59/10 0-5 * * 1-5"        # 국내 장중 (평일 09:01~14:51, 10분마다)
+    - cron: "1,11,21 6 * * 1-5"          # 국내 장중 (15:01~15:21)
+    - cron: "31-56/5 6 * * 1-5"          # 국내 마감 (15:31~15:56, 5분마다) + 미국 확인
+    - cron: "3 7 * * 1-5"                # 국내 마감 예비 (16:03) + 미국 확인
+    - cron: "13,33,53 21 * * 1-5"        # 미국 마감 (화~토 06:13, 06:33, 06:53)
+    - cron: "17 23 * * 1-5"              # 미국 마감 예비 (화~토 08:17)
+    - cron: "47 */2 * * *"               # 미국 종가가 덜 반영됐을 때 재확인 (2시간마다)
   workflow_dispatch:
     inputs:
       market:
-        description: "kr = 국내 (끝난 뒤 미국도 확인) / us = 미국 / all = 전체 다시 받기"
+        description: "kr = 국내 + 미국 확인 / us = 미국 / all = 전체 다시 받기"
         default: "kr"
         type: choice
         options: [kr, us, all]
@@ -24,22 +29,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      MARKET: ${{ github.event.inputs.market || (github.event.schedule == '0 23 * * 0-4' && 'all') || 'kr' }}
+      INPUT: ${{ github.event.inputs.market }}
+      CRON: ${{ github.event.schedule }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
 
+      - name: 받을 시장 정하기
+        run: |
+          KR=0; US=0; FULL=
+          case "$INPUT" in
+            kr)  KR=1; US=1 ;;
+            us)  US=1 ;;
+            all) KR=1; US=1; FULL=--full ;;
+            *) case "$CRON" in
+                 "31-56/5 6 * * 1-5"|"3 7 * * 1-5") KR=1; US=1 ;;
+                 "13,33,53 21 * * 1-5"|"17 23 * * 1-5"|"47 */2 * * *") US=1 ;;
+                 *) KR=1 ;;
+               esac ;;
+          esac
+          printf 'KR=%s\nUS=%s\nFULL=%s\n' "$KR" "$US" "$FULL" >> "$GITHUB_ENV"
+
       # 국내를 먼저 받아 바로 게시한다 (15:40 전에 보이도록)
       - name: 국내
-        if: env.MARKET != 'us'
+        if: env.KR == '1'
         run: |
-          python scripts/build_data.py --market kr ${{ env.MARKET == 'all' && '--full' || '' }}
+          python scripts/build_data.py --market kr $FULL
           bash scripts/publish.sh kr
 
       - name: 미국
-        if: always()
+        if: always() && env.US == '1'
         run: |
-          python scripts/build_data.py --market us ${{ env.MARKET == 'all' && '--full' || '' }}
+          python scripts/build_data.py --market us $FULL
           bash scripts/publish.sh us
