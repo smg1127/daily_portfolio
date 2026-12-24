@@ -16,6 +16,11 @@ function usDayBefore(D) {
   return d.toISOString().slice(0, 10);
 }
 const MK = {kr: "국내 ETF", us: "Global ETF"};
+const NOTES = [
+  "주1) 기준가는 편입일 기준 최신 마감 종가(한·중·일 ETF: 편입 당일 종가, 미국 ETF: 편입 전영업일 현지 종가) 기준",
+  "주2) 전일종가는 작성일 기준 최신 마감 종가(한·중·일 ETF: 작성 당일 종가, 미국 ETF: 작성 전영업일 현지 종가) 기준",
+];
+const NOTE3 = {kr: "주3) 국내 ETF의 기준가 및 종가 통화: 원(KRW)", us: "주3) Global ETF의 기준가 및 종가 통화: 달러(USD)"};
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -323,6 +328,7 @@ function render() {
           el("button", {className: "small", textContent: "편출", onclick: () => remove(it)}))])));
     }
     cols.append(el("section", {}, el("h2", {}, MK[m], viewDate ? "" : el("button", {className: "add", textContent: "+ 종목 편입", onclick: () => openEdit(m)})), t,
+      el("div", {className: "notes"}, ...[...NOTES, NOTE3[m]].map(n => el("div", {textContent: n}))),
       ...(items.length ? [] : [el("p", {className: "hint", textContent: "이 날짜에는 편입된 종목이 없습니다."})])));
   }
   view.append(cols);
