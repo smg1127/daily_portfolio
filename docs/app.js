@@ -172,14 +172,13 @@ function render() {
       const pt = el("div", {className: "clamp", textContent: r.points.map(p => "• " + p).join("\n"), title: "눌러서 펼치기"});
       pt.onclick = () => pt.classList.toggle("clamp");
       const cls = r.ret === "신규편입" ? "new" : r.ret.startsWith("-") ? (r.ret === "-" ? "" : "down") : "up";
-      t.append(el("tr", {},
+      t.append(el("tr", {pfItem: it},
         el("td", {className: "name"}, r.name, ...(r.warn ? [el("div", {className: "warn", textContent: r.warn})] : [])),
         el("td", {className: "num", textContent: r.date}), el("td", {className: "num", textContent: r.base}),
         el("td", {className: "num", textContent: r.prev}), el("td", {className: "num " + cls, textContent: r.ret}),
         el("td", {className: "pt"}, pt),
         el("td", {className: "tools"},
-                     el("button", {className: "small", textContent: "▲", title: "위로", onclick: () => move(it, -1)}),
-                     el("button", {className: "small", textContent: "▼", title: "아래로", onclick: () => move(it, 1)}),
+                     el("div", {className: "grip", textContent: "☰", title: "끌어서 순서 바꾸기", onpointerdown: e => drag(e, it.market)}),
                      el("button", {className: "small", textContent: "수정", onclick: () => openEdit(m, it)}),
                      el("button", {className: "small", textContent: "편출", onclick: () => remove(it)}))));
     }
@@ -252,14 +251,36 @@ function openEdit(market, item, from) {
   dlg.showModal();
 }
 
-// 같은 시장 안에서 위(-1)·아래(+1)로 옮긴다. 워드에도 이 순서로 들어간다
-function move(it, step) {
-  if (!canEdit()) return;
-  const list = pf.active.filter(x => x.market === it.market), other = list[list.indexOf(it) + step];
-  if (!other) return;
-  const a = pf.active.indexOf(it), b = pf.active.indexOf(other);
-  [pf.active[a], pf.active[b]] = [other, it];
-  save(); render();
+// ☰ 를 끌어 같은 시장 안에서 순서를 바꾼다(마우스·터치 공용). 워드에도 이 순서로 들어간다
+function drag(e, market) {
+  if (e.button !== 0 || !canEdit()) return;
+  e.preventDefault();
+  const row = e.target.closest("tr"), body = row.parentNode;
+  const rows = () => [...body.children].filter(r => r.pfItem);
+  const before = rows().map(r => r.pfItem);
+  row.classList.add("dragging"); document.body.classList.add("sorting");
+  const onMove = ev => {
+    const others = rows().filter(r => r !== row);
+    const next = others.find(r => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+    if (next) { if (row.nextSibling !== next) body.insertBefore(row, next); }
+    else if (body.lastElementChild !== row) body.append(row);
+    if (ev.clientY < 60) scrollBy(0, -15); else if (ev.clientY > innerHeight - 60) scrollBy(0, 15);
+  };
+  const end = ev => {
+    removeEventListener("pointermove", onMove); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    row.classList.remove("dragging"); document.body.classList.remove("sorting");
+    const after = rows().map(r => r.pfItem);
+    if (ev.type === "pointerup" && after.some((x, i) => x !== before[i])) {
+      // 끄는 사이에 목록이 다시 읽혔으면 반영하지 않는다
+      if (after.every(x => pf.active.includes(x))) {
+        let n = 0;
+        pf.active = pf.active.map(x => x.market === market ? after[n++] : x);
+        save();
+      }
+    }
+    render();
+  };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", end); addEventListener("pointercancel", end);
 }
 function purge(it) {
   if (!canEdit()) return;
