@@ -1,5 +1,6 @@
 "use strict";
-// 보유 종목·투자포인트·워드 양식은 이 브라우저(localStorage)에만 저장된다.
+// 종목·투자포인트(data/portfolio.json)와 워드 양식(data/hana_template.docx)은 저장소에 있어 어디서나 자동으로 뜬다.
+// 사이트에서 바꾼 내용은 GitHub 토큰이 있으면 저장소에도 저장하고, 없으면 이 브라우저에만 남는다.
 const REPO = "smg1127/daily_portfolio";
 // KRX 휴장일. 해마다 추가해야 한다.
 const HOLIDAYS = new Set(("2026-12-25 2026-12-31 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 " +
@@ -25,7 +26,51 @@ const store = {
 let pf = store.get("dp.pf", {active: [], history: []});
 let data = {kr: null, us: null};
 let tab = "now";
-const save = () => store.set("dp.pf", pf);
+const PF_PATH = "docs/data/portfolio.json";
+let saving = Promise.resolve();
+const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${REPO}/${path}`, {...opt, cache: "no-store",
+  headers: {Authorization: `Bearer ${store.get("dp.token", "")}`, Accept: "application/vnd.github+json", ...opt.headers}});
+const b64 = text => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+function save() {
+  pf.updated = Date.now();
+  pf.dirty = true;            // 저장소에 아직 안 올라간 변경
+  store.set("dp.pf", pf);
+  push();
+}
+function push() {
+  if (!store.get("dp.token", "")) return;
+  saving = saving.then(async () => {
+    if (!pf.dirty) return;
+    const sent = pf.updated;
+    const cur = await gh(`contents/${PF_PATH}`);
+    if (!cur.ok && cur.status !== 404) throw new Error(cur.status);
+    const body = {message: "portfolio: update", branch: "main",
+      content: b64(JSON.stringify({active: pf.active, history: pf.history, updated: sent}, null, 1))};
+    if (cur.ok) body.sha = (await cur.json()).sha;
+    const r = await gh(`contents/${PF_PATH}`, {method: "PUT", body: JSON.stringify(body)});
+    if (!r.ok) throw new Error(r.status);
+    if (pf.updated === sent) { pf.dirty = false; store.set("dp.pf", pf); }
+  }).catch(e => alert(`저장소 저장에 실패했습니다 (${e.message}). 변경은 이 브라우저에 남아 있습니다.\n토큰의 Contents 쓰기 권한을 확인해 주세요.`));
+}
+// 저장소 목록이 더 새것이면 가져온다. 아직 안 올린 내 변경이 있으면 지우지 않는다.
+async function syncPortfolio() {
+  await saving;
+  let remote = null;
+  try {
+    if (store.get("dp.token", "")) {
+      const r = await gh(`contents/${PF_PATH}`, {headers: {Accept: "application/vnd.github.raw+json"}});
+      if (r.ok) remote = await r.json();
+    }
+    if (!remote) {
+      const r = await fetch(`data/portfolio.json?t=${Date.now()}`, {cache: "no-store"});
+      if (r.ok) remote = await r.json();
+    }
+  } catch { return; }
+  if (!remote) return;
+  if (!pf.dirty && (remote.updated || 0) > (pf.updated || 0)) { pf = remote; store.set("dp.pf", pf); }
+  else if (pf.dirty) push();
+}
 
 function nextBizDay(iso) {
   const d = new Date(iso + "T00:00:00Z");
@@ -212,8 +257,13 @@ function setCell(tc, paragraphs) {
   }
 }
 
+async function repoTemplate() {
+  const r = await fetch(`data/hana_template.docx?t=${Date.now()}`, {cache: "no-store"});
+  if (!r.ok) throw new Error("워드 양식(docs/data/hana_template.docx)을 찾지 못했습니다.");
+  return r.arrayBuffer();
+}
 async function buildWord(templateB64) {
-  const zip = await JSZip.loadAsync(templateB64, {base64: true});
+  const zip = await JSZip.loadAsync(templateB64 ?? await repoTemplate(), templateB64 ? {base64: true} : {});
   const xml = new DOMParser().parseFromString(await zip.file("word/document.xml").async("string"), "application/xml");
   const tables = [...xml.getElementsByTagNameNS(W, "tbl")].filter(t => {
     const row = kids(t, "tr")[1]; return row && textOf(kids(row, "tc")[0]).trim() === "종목";
@@ -250,7 +300,7 @@ function download(blob, name) {
 async function load() {
   const get = async m => { const r = await fetch(`data/${m}.json?t=${Date.now()}`, {cache: "no-store"}); return r.ok ? r.json() : null; };
   try {
-    [data.kr, data.us] = await Promise.all([get("kr"), get("us")]);
+    [data.kr, data.us] = await Promise.all([get("kr"), get("us"), syncPortfolio()]);
     fixBases(); render();
   } catch (e) { $("#status").textContent = "데이터를 불러오지 못했습니다. 잠시 후 새로고침해 주세요."; }
 }
@@ -282,7 +332,6 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 });
 $("#word").onclick = async () => {
   const tpl = store.get("dp.tpl", null);
-  if (!tpl) return alert("설정·백업에서 워드 양식을 먼저 올려 주세요.");
   if (!data.kr || !data.us) return alert("시세 데이터가 없습니다.");
   const issues = pf.active.filter(it => rowOf(it).warn).map(it => `${it.ticker}: ${rowOf(it).warn}`);
   if (data.kr.intraday) issues.push("국내는 장중 현재가입니다 (확정 종가 아님).");
@@ -291,10 +340,10 @@ $("#word").onclick = async () => {
 };
 $("#settings").onclick = () => {
   $("#token").value = store.get("dp.token", "");
-  $("#tplState").textContent = store.get("dp.tpl", null) ? "등록됨" : "아직 없음";
+  $("#tplState").textContent = store.get("dp.tpl", null) ? "직접 올린 양식 사용 중" : "기본 양식 사용 중";
   $("#conf").showModal();
 };
-$("#token").onchange = e => store.set("dp.token", e.target.value.trim());
+$("#token").onchange = e => { store.set("dp.token", e.target.value.trim()); if (e.target.value.trim()) push(); };
 $("#tpl").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const rd = new FileReader();
