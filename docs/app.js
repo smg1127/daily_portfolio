@@ -387,13 +387,13 @@ function openEdit(market, item, from) {
   const dlg = $("#edit"); dlg.returnValue = "";
   $("#fTicker").oninput = () => suggest(market);
   suggest(market);
-  // 미국 ETF는 티커 말고 설명까지 적어야 저장된다 (국내는 비우면 자동)
+  // 국내·미국 모두 종목 표시명(티커 말고 이름·기초자산)을 적어야 저장된다
   const box = $("#fName");
   box.setCustomValidity("");
   box.oninput = () => box.setCustomValidity("");
   $("#edit button.main").onclick = () => {
     const desc = box.value.toUpperCase().replace($("#fTicker").value.trim().toUpperCase(), "").replace(/[()\s]/g, "");
-    box.setCustomValidity(market === "us" && !desc ? "미국 ETF는 종목 표시명에 괄호 설명까지 적어 주세요. 예) 첫 줄 MAGS, 둘째 줄 (미국 매그니피센트7)" : "");
+    box.setCustomValidity(desc ? "" : "종목 표시명을 적어 주세요. 예) " + (market === "us" ? "MAGS / (미국 매그니피센트7)" : "PLUS 태양광&ESS / (457990)"));
   };
   dlg.onclose = () => {
     if (dlg.returnValue !== "ok") return;

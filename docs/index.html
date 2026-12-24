@@ -66,6 +66,8 @@ button.hit:hover{background:var(--head)}
 section.gap{margin-bottom:20px}
 td.out{color:#c62828}
 summary{cursor:pointer;color:var(--sub);margin-bottom:10px}
+.req{color:#d32f2f;margin-left:2px}
+.hint.guide{display:block;line-height:1.7}
 </style>
 </head>
 <body>
@@ -103,7 +105,7 @@ summary{cursor:pointer;color:var(--sub);margin-bottom:10px}
   <h3 id="editTitle"></h3>
   <label>티커(종목코드) <span class="hint">종목명으로도 검색됩니다</span><input id="fTicker" required autocomplete="off" spellcheck="false"></label>
   <div id="info"></div><div id="sug"></div>
-  <label>종목 표시명 <span class="hint">워드에 그대로 들어갑니다. 줄바꿈 가능. 국내는 비우면 자동, 미국은 필수: 첫 줄 티커, 둘째 줄부터 "(미국 대형 퀄리티 주식)" 처럼 설명</span><textarea id="fName" rows="3"></textarea></label>
+  <label>종목 표시명<span class="req">(필수)</span><span class="hint guide">*워드에 그대로 들어갑니다. 줄바꿈 가능<br>*국내: 종목명 + 괄호속에 티커<br>*미국: 티커 + 괄호속에 기초자산</span><textarea id="fName" rows="3"></textarea></label>
   <label>편입일<input id="fDate" type="date" required></label>
   <label>기준가 <span class="hint">비우면 편입일 기준 종가를 자동 입력</span><input id="fBase" type="number" step="any" min="0"></label>
   <label>투자 포인트 <span class="hint">한 줄이 글머리(•) 하나</span><textarea id="fPoint" rows="7"></textarea></label>
