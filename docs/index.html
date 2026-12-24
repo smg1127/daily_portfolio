@@ -38,14 +38,14 @@ input,textarea,select{width:100%;font:inherit;padding:6px;border:1px solid var(-
 #info{color:var(--teal);font-weight:700}
 button.hit{display:block;width:100%;text-align:left;border-radius:0;border-width:0 0 1px}
 button.hit:hover{background:var(--head)}
+#toast{position:fixed;top:64px;right:20px;background:#2b2f36;color:#fff;padding:10px 16px;border-radius:8px;font-weight:700;z-index:9;box-shadow:0 4px 16px #0003}
 </style>
 </head>
 <body>
 <header>
   <h1>Daily Portfolio</h1>
   <div id="status">불러오는 중…</div>
-  <button id="reload">새로고침</button>
-  <button id="fetchNow">지금 시세 받아오기</button>
+  <button id="reload" title="게시된 최신 데이터를 다시 불러옵니다">↻ 새로고침</button>
   <button id="word" class="main">하나형식(워드)</button>
   <button id="settings">설정</button>
 </header>
@@ -65,7 +65,7 @@ button.hit:hover{background:var(--head)}
 
 <dialog id="conf"><form method="dialog">
   <h3>설정</h3>
-  <label>GitHub 토큰 <span class="hint">종목 변경 저장·"지금 시세 받아오기"용. 이 브라우저에만 저장</span><input id="token" type="password" autocomplete="off"></label>
+  <label>GitHub 토큰 <span class="hint">종목 변경 저장용. 이 브라우저에만 저장</span><input id="token" type="password" autocomplete="off"></label>
   <div class="row"><button value="ok" class="main">닫기</button></div>
 </form></dialog>
 

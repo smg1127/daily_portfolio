@@ -89,14 +89,12 @@ async function syncPortfolio() {
   else if (pf.dirty) push();
 }
 
-function nextBizDay(iso) {
-  const d = new Date(iso + "T00:00:00Z");
-  do d.setUTCDate(d.getUTCDate() + 1);
-  while (d.getUTCDay() % 6 === 0 || HOLIDAYS.has(d.toISOString().slice(0, 10)));
-  return d.toISOString().slice(0, 10);
+const krDay = () => data.kr.dates.at(-1);                 // 국내 최신 거래일
+const today = () => new Date().toLocaleDateString("sv", {timeZone: "Asia/Seoul"});   // 돌리는 날(한국시간)
+function fileName() {                                      // 파일 이름 = 돌리는 날의 다음 날
+  const d = new Date(today() + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1);
+  return "ETF_Portfolio_" + d.toISOString().slice(5, 10).replace("-", "");
 }
-const krDay = () => data.kr.dates.at(-1);                 // 작성일 K
-const fileName = () => "ETF_Portfolio_" + nextBizDay(krDay()).slice(5).replace("-", "");
 
 // 작성일/편입일 D 에 대응하는 종가: 국내 = D 당일, 미국 = D 전 마지막 거래일
 function closeFor(m, ticker, D) {
@@ -130,15 +128,18 @@ function pct(base, last) {
 }
 // 표 한 줄에 들어갈 값 (화면과 워드가 같이 사용)
 function rowOf(it) {
-  const prev = closeFor(it.market, it.ticker, krDay());
+  // 국내 = 최신 거래일 종가, 미국 = 오늘 전 마지막 미국 거래일 종가
+  const prev = closeFor(it.market, it.ticker, it.market === "kr" ? krDay() : today());
   // 편입일 종가가 아직 없으면(당일 장중 편입 등) 현재 값을 임시 기준가로 보여 준다
   const pending = it.base == null;
   const base = pending ? closeFor(it.market, it.ticker, it.date > krDay() ? krDay() : it.date)?.price ?? null : it.base;
-  const isNew = it.date >= krDay() || (it.baseDate && prev && it.baseDate >= prev.date);
+  // 기준가 날짜와 전일종가 날짜가 같으면 신규편입
+  const baseDay = it.baseDate || (it.market === "kr" ? it.date : usDayBefore(it.date));
+  const isNew = !!prev && baseDay >= prev.date;
   const e = data[it.market]?.etf[it.ticker];
   let warn = "";
   if (!prev) warn = !e ? "시세 없음: 티커를 확인하세요"
-    : `${dot(it.market === "kr" ? krDay() : usDayBefore(krDay()))} 종가가 아직 없습니다`;
+    : `${dot(it.market === "kr" ? krDay() : usDayBefore(today()))} 종가가 아직 없습니다`;
   else if (it.baseDate) {
     const i = data[it.market].dates.indexOf(it.baseDate);
     const now = i >= 0 ? e.c[i] : null;
@@ -154,7 +155,7 @@ function rowOf(it) {
 function render() {
   const view = $("#view"); view.replaceChildren();
   if (!data.kr) { view.textContent = "시세 데이터가 아직 없습니다. GitHub의 Actions 탭에서 Update prices를 all로 한 번 실행해 주세요."; return; }
-  const usDay = usDayBefore(krDay());
+  const usDay = usDayBefore(today());
   const usLast = data.us?.dates.includes(usDay) ? usDay : `${usDay} (누락)`;
   $("#status").textContent = `파일명 ${fileName()} · 국내 ${krDay()} ${data.kr.intraday ? "장중 현재가" : "종가"} · 미국 ${usLast} 종가 · 수집 ${data.kr.generated_at.slice(5, 16).replace("T", " ")}`;
   if (tab === "hist") return renderHist(view);
@@ -361,31 +362,38 @@ async function load() {
   try {
     [data.kr, data.us] = await Promise.all([get("kr"), get("us"), syncPortfolio()]);
     fixBases(); render();
-  } catch (e) { $("#status").textContent = "데이터를 불러오지 못했습니다. 잠시 후 새로고침해 주세요."; }
+    return true;
+  } catch (e) { $("#status").textContent = "데이터를 불러오지 못했습니다. 잠시 후 새로고침해 주세요."; return false; }
 }
 
-async function fetchNow() {
-  const token = store.get("dp.token", "");
-  if (!token) return alert("설정에서 GitHub 토큰을 먼저 입력해 주세요.");
-  const btn = $("#fetchNow"), before = data.kr?.generated_at;
-  btn.disabled = true; btn.textContent = "받는 중…";
-  try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/update.yml/dispatches`, {
-      method: "POST", headers: {Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json"},
-      body: JSON.stringify({ref: "main", inputs: {market: "kr"}})});
-    if (!r.ok) throw new Error(`요청 실패 (${r.status}). 토큰 권한을 확인해 주세요.`);
-    for (let i = 0; i < 36; i++) {
-      await new Promise(ok => setTimeout(ok, 10000));
-      await load();
-      if (data.kr && data.kr.generated_at !== before) return;
-    }
-    alert("6분 안에 새 데이터가 오지 않았습니다. GitHub Actions 탭을 확인해 주세요.");
-  } catch (e) { alert(e.message); }
-  finally { btn.disabled = false; btn.textContent = "지금 시세 받아오기"; }
+function toast(text) {
+  document.querySelector("#toast")?.remove();
+  const box = el("div", {id: "toast", textContent: text});
+  document.body.append(box); setTimeout(() => box.remove(), 3500);
+}
+// 국내 장이 열린 날인데 게시된 값이 오래됐으면 true (자동 갱신이 늦어지는 경우)
+function behind() {
+  const day = today(), dow = new Date(day + "T00:00:00Z").getUTCDay();
+  if (dow % 6 === 0 || HOLIDAYS.has(day)) return false;
+  const hm = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Seoul"}).slice(0, 5);
+  if (hm < "09:15") return false;
+  if (krDay() < day) return true;
+  return data.kr.intraday && (hm >= "15:45" || Date.now() - Date.parse(data.kr.generated_at) > 25 * 60000);
+}
+// 새로고침 = GitHub에 이미 게시된 데이터를 다시 읽는다
+async function refresh() {
+  const stamp = () => [data.kr?.generated_at, data.us?.generated_at, pf.updated].join("|");
+  const btn = $("#reload"), before = stamp();
+  btn.disabled = true;
+  const ok = await load();
+  btn.disabled = false;
+  if (!ok || !data.kr || !data.us) return toast("데이터를 불러오지 못했습니다");
+  if (stamp() !== before) toast("새 데이터를 반영했습니다");
+  else if (behind()) toast(`아직 새 데이터가 없습니다 (마지막 수집 ${data.kr.generated_at.slice(5, 16).replace("T", " ")})`);
+  else toast("이미 최신 데이터입니다");
 }
 
-$("#reload").onclick = load;
-$("#fetchNow").onclick = fetchNow;
+$("#reload").onclick = refresh;
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   tab = b.dataset.tab; document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b)); render();
 });
