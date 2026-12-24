@@ -279,23 +279,57 @@ const kids = (n, name) => [...n.childNodes].filter(c => c.namespaceURI === W && 
 const textOf = n => [...n.getElementsByTagNameNS(W, "t")].map(t => t.textContent).join("");
 
 // 첫 문단의 서식(글꼴·글머리)을 그대로 두고 글자만 바꾼다
-function setCell(tc, paragraphs) {
-  const doc = tc.ownerDocument, ps = kids(tc, "p"), proto = ps[0];
-  const rPr = proto.getElementsByTagNameNS(W, "r")[0]?.getElementsByTagNameNS(W, "rPr")[0];
-  ps.forEach(p => p.remove());
-  for (const text of paragraphs.length ? paragraphs : [""]) {
-    const p = proto.cloneNode(false);
-    kids(proto, "pPr").forEach(x => p.appendChild(x.cloneNode(true)));
-    const r = doc.createElementNS(W, "w:r");
-    if (rPr) r.appendChild(rPr.cloneNode(true));
-    text.split("\n").forEach((line, i) => {
-      if (i) r.appendChild(doc.createElementNS(W, "w:br"));
-      const t = doc.createElementNS(W, "w:t");
-      t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
-      t.textContent = line; r.appendChild(t);
+// 워드는 원본 양식을 그대로 두고 글자만 바꾼다. 내용이 같은 칸은 손대지 않는다.
+const bare = s => s.replace(/\s+/g, "");
+function setText(p, text) {                       // 문단 서식과 글꼴은 두고 글자만 교체
+  const runs = [...p.getElementsByTagNameNS(W, "r")];
+  const first = runs.find(r => r.getElementsByTagNameNS(W, "t").length) ?? runs[0];
+  const r = first ? first.cloneNode(true) : p.ownerDocument.createElementNS(W, "w:r");
+  [...r.children].filter(x => x.localName !== "rPr").forEach(x => x.remove());
+  text.split("\n").forEach((line, i) => {
+    if (i) r.appendChild(p.ownerDocument.createElementNS(W, "w:br"));
+    const t = p.ownerDocument.createElementNS(W, "w:t");
+    t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+    t.textContent = line; r.appendChild(t);
+  });
+  [...p.children].filter(x => x.localName !== "pPr").forEach(x => x.remove());
+  p.appendChild(r);
+}
+function setCell(tc, texts) {                     // texts: 문단별 글자
+  if (bare(textOf(tc)) === bare(texts.join(""))) return;
+  let ps = kids(tc, "p");
+  while (ps.length < texts.length) { tc.appendChild(ps.at(-1).cloneNode(true)); ps = kids(tc, "p"); }
+  ps.slice(Math.max(texts.length, 1)).forEach(p => p.remove());
+  kids(tc, "p").forEach((p, i) => {
+    const old = textOf(p), text = texts[i] ?? "";
+    if (bare(old) !== bare(text)) setText(p, text + (texts.length === 1 ? old.match(/ *$/)[0] : ""));
+  });
+}
+function fillTable(tbl, items) {
+  const rows = kids(tbl, "tr"), data = rows.slice(2, -1), foot = rows.at(-1);
+  const proto = data[1] ?? data[0];               // 새 종목은 중간 줄의 서식을 사용
+  const used = new Set();
+  const out = items.map((it, i) => {
+    const r = rowOf(it);
+    const found = data.find(row => {
+      const s = bare(textOf(kids(row, "tc")[0]));
+      return !used.has(row) && (s.includes(`(${it.ticker})`) || s.startsWith(`${it.ticker}(`));
     });
-    p.appendChild(r); tc.appendChild(p);
-  }
+    if (found) used.add(found);
+    // 테두리·높이는 '몇 번째 줄인가'를 따르고, 글자 모양은 그 종목의 원래 줄을 따른다
+    const shell = i === items.length - 1 ? data.at(-1) : i < data.length - 1 ? data[i] : proto;
+    const row = shell.cloneNode(true), cells = kids(row, "tc"), source = kids(found ?? proto, "tc");
+    cells.forEach((c, n) => {
+      kids(c, "p").forEach(p => p.remove());
+      kids(source[n], "p").forEach(p => c.appendChild(p.cloneNode(true)));
+    });
+    const lines = r.name.split("\n");
+    const name = lines.length > 2 ? [lines[0], lines.slice(1).join("\n")] : lines;
+    [name, [r.date], [r.base], [r.prev], [r.ret], r.points].forEach((v, n) => setCell(cells[n], v));
+    return row;
+  });
+  data.forEach(row => row.remove());
+  out.forEach(row => tbl.insertBefore(row, foot));
 }
 
 async function repoTemplate() {
@@ -310,23 +344,7 @@ async function buildWord() {
     const row = kids(t, "tr")[1]; return row && textOf(kids(row, "tc")[0]).trim() === "종목";
   });
   if (tables.length !== 2) throw new Error("양식에서 국내·Global 표를 찾지 못했습니다.");
-  ["kr", "us"].forEach((m, n) => {
-    const rows = kids(tables[n], "tr"), proto = rows[2], foot = rows.at(-1);
-    rows.slice(2, -1).forEach(r => r.remove());
-    for (const it of pf.active.filter(x => x.market === m)) {
-      const r = rowOf(it), row = proto.cloneNode(true), c = kids(row, "tc");
-      [[r.name], [r.date], [r.base], [r.prev], [r.ret], r.points].forEach((v, i) => setCell(c[i], v));
-      tables[n].insertBefore(row, foot);
-    }
-  });
-  // 표 사이의 '페이지 나누기'는 다음 문단의 '앞에서 페이지 나누기'로 바꾼다 (첫 표가 조금 길어져도 빈 쪽이 생기지 않게)
-  for (const br of [...xml.getElementsByTagNameNS(W, "br")].filter(b => b.getAttributeNS(W, "type") === "page")) {
-    const p = br.parentNode.parentNode, next = p.nextSibling;
-    if (next?.localName !== "p") continue;
-    p.remove();   // 나누기만 있던 빈 문단도 없앤다
-    const pPr = kids(next, "pPr")[0];
-    pPr.insertBefore(xml.createElementNS(W, "w:pageBreakBefore"), kids(pPr, "pStyle")[0]?.nextSibling ?? pPr.firstChild);
-  }
+  ["kr", "us"].forEach((m, n) => fillTable(tables[n], pf.active.filter(x => x.market === m)));
   zip.file("word/document.xml", new XMLSerializer().serializeToString(xml));
   return zip.generateAsync({type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
 }
