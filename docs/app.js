@@ -40,6 +40,7 @@ const isDirty = () => essence(pf) !== essence(saved);
 function updateSave() {
   const btn = $("#save"), dirty = isDirty();
   btn.disabled = !dirty || busy;
+  $("#unsaved").hidden = !dirty;
   btn.textContent = busy ? "저장 중…" : "변경내용 저장";
 }
 // 종목을 바꿀 권한 확인: 이 브라우저에서 처음이면 비밀번호를 묻는다

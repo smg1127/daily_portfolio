@@ -44,6 +44,7 @@ tr.dragging{background:var(--head);opacity:.85}
 body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
 #save:not(:disabled){background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
 button:disabled{opacity:.45;cursor:default}
+#unsaved{position:sticky;top:0;z-index:5;background:#fff1e6;border-bottom:2px solid #e8590c;padding:8px 20px}
 </style>
 </head>
 <body>
@@ -55,6 +56,10 @@ button:disabled{opacity:.45;cursor:default}
   <button id="word" class="main">하나형식(워드)</button>
   <button id="settings">설정</button>
 </header>
+<div id="unsaved" hidden>
+  <b>저장하지 않은 변경이 있습니다.</b> 저장하려면 위의 <b>[변경내용 저장]</b>을 누르세요.<br>
+  창을 닫거나 새로 읽을 때 경고창이 뜨면 → 저장하려면 <b>[취소]</b>를 누른 뒤 <b>[변경내용 저장]</b>, 저장하지 않으려면 <b>[나가기]</b>(또는 [새로고침])를 누르세요.
+</div>
 <nav><button data-tab="now" class="on">현재 포트폴리오</button><button data-tab="hist">편입·편출 이력</button></nav>
 <main id="view"></main>
 
