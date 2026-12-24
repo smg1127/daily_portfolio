@@ -46,7 +46,7 @@ button.hit:hover{background:var(--head)}
   <button id="reload">새로고침</button>
   <button id="fetchNow">지금 시세 받아오기</button>
   <button id="word" class="main">하나형식(워드)</button>
-  <button id="settings">설정·백업</button>
+  <button id="settings">설정</button>
 </header>
 <nav><button data-tab="now" class="on">현재 포트폴리오</button><button data-tab="hist">편입·편출 이력</button></nav>
 <main id="view"></main>
@@ -63,10 +63,7 @@ button.hit:hover{background:var(--head)}
 </form></dialog>
 
 <dialog id="conf"><form method="dialog">
-  <h3>설정·백업</h3>
-  <label>워드 양식(hana_template.docx) <span class="hint" id="tplState"></span><input id="tpl" type="file" accept=".docx"></label>
-  <label>백업 가져오기 <span class="hint">현재 목록을 덮어씁니다</span><input id="imp" type="file" accept=".json"></label>
-  <button type="button" id="exp">백업 내보내기</button>
+  <h3>설정</h3>
   <label>GitHub 토큰 <span class="hint">종목 변경 저장·"지금 시세 받아오기"용. 이 브라우저에만 저장</span><input id="token" type="password" autocomplete="off"></label>
   <div class="row"><button value="ok" class="main">닫기</button></div>
 </form></dialog>

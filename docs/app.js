@@ -21,7 +21,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert("브라우저 저장에 실패했습니다. 백업을 내보내 주세요."); } }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert("브라우저 저장에 실패했습니다. 브라우저의 저장 공간 설정을 확인해 주세요."); } }
 };
 let pf = store.get("dp.pf", {active: [], history: []});
 let data = {kr: null, us: null};
@@ -262,8 +262,8 @@ async function repoTemplate() {
   if (!r.ok) throw new Error("워드 양식(docs/data/hana_template.docx)을 찾지 못했습니다.");
   return r.arrayBuffer();
 }
-async function buildWord(templateB64) {
-  const zip = await JSZip.loadAsync(templateB64 ?? await repoTemplate(), templateB64 ? {base64: true} : {});
+async function buildWord() {
+  const zip = await JSZip.loadAsync(await repoTemplate());
   const xml = new DOMParser().parseFromString(await zip.file("word/document.xml").async("string"), "application/xml");
   const tables = [...xml.getElementsByTagNameNS(W, "tbl")].filter(t => {
     const row = kids(t, "tr")[1]; return row && textOf(kids(row, "tc")[0]).trim() === "종목";
@@ -307,7 +307,7 @@ async function load() {
 
 async function fetchNow() {
   const token = store.get("dp.token", "");
-  if (!token) return alert("설정·백업에서 GitHub 토큰을 먼저 입력해 주세요.");
+  if (!token) return alert("설정에서 GitHub 토큰을 먼저 입력해 주세요.");
   const btn = $("#fetchNow"), before = data.kr?.generated_at;
   btn.disabled = true; btn.textContent = "받는 중…";
   try {
@@ -331,33 +331,15 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   tab = b.dataset.tab; document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b)); render();
 });
 $("#word").onclick = async () => {
-  const tpl = store.get("dp.tpl", null);
-  if (!data.kr || !data.us) return alert("시세 데이터가 없습니다.");
+    if (!data.kr || !data.us) return alert("시세 데이터가 없습니다.");
   const issues = pf.active.filter(it => rowOf(it).warn).map(it => `${it.ticker}: ${rowOf(it).warn}`);
   if (data.kr.intraday) issues.push("국내는 장중 현재가입니다 (확정 종가 아님).");
   if (issues.length && !confirm(issues.join("\n") + "\n\n그래도 내려받을까요?")) return;
-  try { download(await buildWord(tpl), fileName() + ".docx"); } catch (e) { alert(e.message); }
+  try { download(await buildWord(), fileName() + ".docx"); } catch (e) { alert(e.message); }
 };
 $("#settings").onclick = () => {
   $("#token").value = store.get("dp.token", "");
-  $("#tplState").textContent = store.get("dp.tpl", null) ? "직접 올린 양식 사용 중" : "기본 양식 사용 중";
   $("#conf").showModal();
 };
 $("#token").onchange = e => { store.set("dp.token", e.target.value.trim()); if (e.target.value.trim()) push(); };
-$("#tpl").onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  const rd = new FileReader();
-  rd.onload = () => { store.set("dp.tpl", rd.result.split(",")[1]); $("#tplState").textContent = "등록됨"; };
-  rd.readAsDataURL(f); e.target.value = "";
-};
-$("#exp").onclick = () => download(new Blob([JSON.stringify(pf, null, 1)], {type: "application/json"}), `portfolio_backup_${new Date().toLocaleDateString("sv")}.json`);
-$("#imp").onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try {
-    const j = JSON.parse(await f.text());
-    if (!Array.isArray(j.active) || !Array.isArray(j.history)) throw 0;
-    if (pf.active.length && !confirm("현재 목록을 백업 파일 내용으로 덮어쓸까요?")) return;
-    pf = j; save(); fixBases(); render(); $("#conf").close();
-  } catch { alert("백업 파일 형식이 아닙니다."); }
-};
 load();
