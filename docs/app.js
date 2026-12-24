@@ -4,6 +4,16 @@ const REPO = "smg1127/daily_portfolio";
 // KRX 휴장일. 해마다 추가해야 한다.
 const HOLIDAYS = new Set(("2026-12-25 2026-12-31 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 " +
   "2027-07-19 2027-08-16 2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27 2027-12-31").split(" "));
+// 미국 휴장일 (NYSE)
+const US_HOLIDAYS = new Set(("2026-12-25 2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31 2027-06-18 " +
+  "2027-07-05 2027-09-06 2027-11-25 2027-12-24").split(" "));
+// D 직전의 미국 거래일 = D 작성분에 들어가야 하는 날짜
+function usDayBefore(D) {
+  const d = new Date(D + "T00:00:00Z");
+  do d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() % 6 === 0 || US_HOLIDAYS.has(d.toISOString().slice(0, 10)));
+  return d.toISOString().slice(0, 10);
+}
 const MK = {kr: "국내 ETF", us: "Global ETF"};
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -30,8 +40,7 @@ const fileName = () => "ETF_Portfolio_" + nextBizDay(krDay()).slice(5).replace("
 function closeFor(m, ticker, D) {
   const src = data[m]; if (!src) return null;
   const e = src.etf[ticker]; if (!e) return null;
-  let i = -1;
-  src.dates.forEach((d, n) => { if (m === "kr" ? d === D : d < D) i = n; });
+  const i = src.dates.indexOf(m === "kr" ? D : usDayBefore(D));   // 그 날짜가 없으면 옛 값으로 대신하지 않는다
   return i < 0 || e.c[i] == null ? null : {date: src.dates[i], price: e.c[i]};
 }
 // 편입일의 종가가 확정되면 기준가를 고정한다 (장중 값은 고정하지 않음)
@@ -66,7 +75,8 @@ function rowOf(it) {
   const isNew = it.date >= krDay() || (it.baseDate && prev && it.baseDate >= prev.date);
   const e = data[it.market]?.etf[it.ticker];
   let warn = "";
-  if (!prev) warn = "시세 없음: 티커를 확인하세요";
+  if (!prev) warn = !e ? "시세 없음: 티커를 확인하세요"
+    : `${dot(it.market === "kr" ? krDay() : usDayBefore(krDay()))} 종가가 아직 없습니다`;
   else if (it.baseDate) {
     const i = data[it.market].dates.indexOf(it.baseDate);
     const now = i >= 0 ? e.c[i] : null;
@@ -82,7 +92,8 @@ function rowOf(it) {
 function render() {
   const view = $("#view"); view.replaceChildren();
   if (!data.kr) { view.textContent = "시세 데이터가 아직 없습니다. GitHub의 Actions 탭에서 Update prices를 all로 한 번 실행해 주세요."; return; }
-  const usLast = data.us?.dates.filter(d => d < krDay()).at(-1) ?? "없음";
+  const usDay = usDayBefore(krDay());
+  const usLast = data.us?.dates.includes(usDay) ? usDay : `${usDay} (누락)`;
   $("#status").textContent = `파일명 ${fileName()} · 국내 ${krDay()} ${data.kr.intraday ? "장중 현재가" : "종가"} · 미국 ${usLast} 종가 · 수집 ${data.kr.generated_at.slice(5, 16).replace("T", " ")}`;
   if (tab === "hist") return renderHist(view);
   const cols = el("div", {className: "cols"});
@@ -123,6 +134,26 @@ function renderHist(view) {
       events.map(e => el("tr", {}, ...[dot(e.d), e.type, MK[e.it.market], e.it.ticker].map(x => el("td", {textContent: x})))))));
 }
 
+// 티커나 종목명 일부를 넣으면 후보를 보여준다
+function suggest(market) {
+  const q = $("#fTicker").value.trim().toUpperCase().replace(/\s/g, ""), box = $("#sug"), info = $("#info");
+  box.replaceChildren(); info.textContent = "";
+  const all = data[market]?.etf;
+  if (!q || !all) return;
+  if (all[q]) info.textContent = "✓ " + all[q].n;
+  else {
+    const other = market === "kr" ? "us" : "kr";
+    if (data[other]?.etf[q]) info.textContent = `이 종목은 ${MK[other]}입니다. 창을 닫고 그쪽의 '+ 종목 편입'을 눌러 주세요.`;
+  }
+  const rank = ([t, v]) => t === q ? 0 : t.startsWith(q) ? 1 : v.n.toUpperCase().replace(/\s/g, "").includes(q) ? 2 : 3;
+  const hits = Object.entries(all).map(x => [rank(x), x]).filter(x => x[0] < 3).sort((a, b) => a[0] - b[0] || a[1][0].localeCompare(b[1][0])).slice(0, 8);
+  if (hits.length === 1 && hits[0][1][0] === q) return;
+  for (const [, [t, v]] of hits)
+    box.append(el("button", {type: "button", className: "hit", onclick: () => { $("#fTicker").value = t; suggest(market); }},
+      el("b", {textContent: t}), " " + v.n));
+  if (!hits.length && !info.textContent) info.textContent = "검색 결과가 없습니다.";
+}
+
 function openEdit(market, item, from) {
   const src = item || from;
   $("#editTitle").textContent = `${MK[market]} ${item ? "수정" : from ? "재편입" : "편입"}`;
@@ -130,6 +161,8 @@ function openEdit(market, item, from) {
   $("#fDate").value = item?.date ?? (data.kr ? krDay() : new Date().toLocaleDateString("sv"));
   $("#fBase").value = item?.base ?? "";
   const dlg = $("#edit"); dlg.returnValue = "";
+  $("#fTicker").oninput = () => suggest(market);
+  suggest(market);
   dlg.onclose = () => {
     if (dlg.returnValue !== "ok") return;
     const ticker = $("#fTicker").value.trim().toUpperCase(), date = $("#fDate").value;
