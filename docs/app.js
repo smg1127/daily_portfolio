@@ -336,13 +336,22 @@ function render() {
   view.append(cols);
 }
 
+// 두 번 이상 편출된 종목: 'N회' 표시, 누르면 지난 기간을 펼친다 (사이트에만 보임)
+function outBadge(it) {
+  const all = pf.history.filter(x => x.market === it.market && x.ticker === it.ticker).sort((a, b) => b.out.localeCompare(a.out));
+  if (all.length < 2) return [];
+  const lines = all.map(x => `${dot(x.date)} ~ ${dot(x.out)}`);
+  const list = el("div", {className: "periods", hidden: true}, ...lines.map(t => el("div", {textContent: t})));
+  const badge = el("button", {type: "button", className: "badge", textContent: `편출 ${all.length}회`, title: lines.join("\n"), onclick: () => list.hidden = !list.hidden});
+  return [el("div", {}, badge), list];
+}
 function renderHist(view) {
   const table = (heads, rows, cls = "") => el("table", {className: "main-table " + cls}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
   for (const m of ["kr", "us"]) {
     const rows = pf.history.filter(x => x.market === m).sort((a, b) => b.out.localeCompare(a.out)).map(it => {
       const pt = el("div", {className: "clamp", title: "눌러서 펼치기"}, ...rowOf(it).points.map(p => el("div", {className: "bl", textContent: "• " + p})));
       pt.onclick = () => pt.classList.toggle("clamp");
-      return el("tr", {}, el("td", {className: "name", textContent: rowOf(it).name}),
+      return el("tr", {}, el("td", {className: "name"}, rowOf(it).name, ...outBadge(it)),
         el("td", {className: "num date", textContent: dot(it.date)}), el("td", {className: "num out", textContent: dot(it.out)}),
         el("td", {className: "pt"}, pt),
         el("td", {className: "tools"}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(m, null, it)}),
