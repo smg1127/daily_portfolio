@@ -276,7 +276,9 @@ function render() {
   if (!data.kr) { view.textContent = "시세 데이터가 아직 없습니다. GitHub의 Actions 탭에서 Update prices를 all로 한 번 실행해 주세요."; return; }
   const usDay = usDayBefore(today());
   const usLast = data.us?.dates.includes(usDay) ? usDay : `${usDay} (누락)`;
-  $("#status").textContent = `파일명 ${fileName()} · 국내 ${krDay()} ${data.kr.intraday ? "장중 현재가" : "종가"} · 미국 ${usLast} 종가 · 수집 ${data.kr.generated_at.slice(5, 16).replace("T", " ")}`;
+  $("#status").textContent = `국내 ${krDay()} ${data.kr.intraday ? "장중 현재가" : "종가"}\n미국 ${usLast} 종가`;
+  const at = [data.kr.generated_at, data.us?.generated_at].filter(Boolean).sort().at(-1);   // 가장 최근에 값이 바뀐 시각
+  $("#stamp").textContent = `갱신 ${at.slice(0, 10).replaceAll("-", ".")} ${at.slice(11, 16)} (KST)`;
   if (tab === "hist") return renderHist(view);
   const cols = el("div", {className: "cols"});
   for (const m of ["kr", "us"]) {
@@ -528,7 +530,7 @@ async function refresh() {
   btn.disabled = false;
   if (!ok || !data.kr || !data.us) return toast("데이터를 불러오지 못했습니다");
   if (stamp() !== before) toast("새 데이터를 반영했습니다");
-  else if (behind()) toast(`아직 새 데이터가 없습니다 (마지막 수집 ${data.kr.generated_at.slice(5, 16).replace("T", " ")})`);
+  else if (behind()) toast(`아직 새 데이터가 없습니다 (마지막 갱신 ${data.kr.generated_at.slice(5, 16).replace("T", " ")})`);
   else toast("이미 최신 데이터입니다");
 }
 
