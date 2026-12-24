@@ -1,6 +1,6 @@
 "use strict";
 // 종목·투자포인트(data/portfolio.json)와 워드 양식(data/hana_template.docx)은 저장소에 있어 어디서나 자동으로 뜬다.
-// 사이트에서 바꾼 내용은 GitHub 토큰이 있으면 저장소에도 저장하고, 없으면 이 브라우저에만 남는다.
+// 종목 변경은 '변경내용 저장'을 눌러야 저장소에 올라간다. 저장하지 않고 나가면 사라진다.
 const REPO = "smg1127/daily_portfolio";
 // KRX 휴장일. 해마다 추가해야 한다.
 const HOLIDAYS = new Set(("2026-12-25 2026-12-31 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 " +
@@ -23,56 +23,67 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert("브라우저 저장에 실패했습니다. 브라우저의 저장 공간 설정을 확인해 주세요."); } }
 };
-let pf = store.get("dp.pf", {active: [], history: []});
+let pf = {active: [], history: []};          // 화면에서 편집 중인 목록
+let saved = {active: [], history: []};       // 저장소에 저장돼 있는 목록
 let data = {kr: null, us: null};
 let tab = "now";
 const PF_PATH = "docs/data/portfolio.json";
-let saving = Promise.resolve();
+let busy = false;
 const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${REPO}/${path}`, {...opt, cache: "no-store",
   headers: {Authorization: `Bearer ${store.get("dp.token", "")}`, Accept: "application/vnd.github+json", ...opt.headers}});
 const b64 = text => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 
-function save() {
-  pf.updated = Date.now();
-  pf.dirty = true;            // 저장소에 아직 안 올라간 변경
-  store.set("dp.pf", pf);
-  push();
+const copy = x => JSON.parse(JSON.stringify(x));
+const FIELDS = ["market", "ticker", "date", "name", "point", "base", "out", "exit"];
+const essence = x => JSON.stringify([x.active, x.history].map(list => list.map(it => FIELDS.map(k => it[k] ?? null))));
+const isDirty = () => essence(pf) !== essence(saved);
+function updateSave() {
+  const btn = $("#save"), dirty = isDirty();
+  btn.disabled = !dirty || busy;
+  btn.textContent = busy ? "저장 중…" : "변경내용 저장";
 }
-// 변경 전에 토큰이 있는지 확인하고, 없으면 입력창을 연다
+// 종목을 바꿀 권한 확인: 이 브라우저에서 처음이면 비밀번호를 묻는다
 function canEdit() {
   if (store.get("dp.token", "")) return true;
-  alert("종목을 바꾸려면 GitHub 토큰이 필요합니다. 설정 창에 입력한 뒤 다시 눌러 주세요.");
-  $("#settings").click();
+  $("#pw").value = ""; $("#pwDlg").showModal();
   return false;
 }
-function push() {
-  if (!store.get("dp.token", "")) return;
-  saving = saving.then(async () => {
-    if (!pf.dirty) return;
-    const sent = pf.updated;
-    const cur = await gh(`contents/${PF_PATH}`);
-    if (!cur.ok && cur.status !== 404) throw new Error(cur.status);
-    const body = {message: "portfolio: update", branch: "main",
-      content: b64(JSON.stringify({active: pf.active, history: pf.history, updated: sent}, null, 1))};
-    if (cur.ok) {
-      const file = await cur.json();
-      const theirs = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0))));
-      if ((theirs.updated || 0) > (pf.base || 0)) {          // 내가 본 뒤에 다른 사람이 저장함
-        pf = {...theirs, base: theirs.updated}; store.set("dp.pf", pf); render();
-        return alert("다른 PC에서 먼저 바꾼 내용이 있어 최신 목록을 불러왔습니다.\n방금 하신 변경은 저장되지 않았으니 다시 해 주세요.");
-      }
-      body.sha = file.sha;
-    }
-    const r = await gh(`contents/${PF_PATH}`, {method: "PUT", body: JSON.stringify(body)});
-    if (!r.ok) throw new Error(r.status);
-    pf.base = sent;
-    if (pf.updated === sent) pf.dirty = false;
-    store.set("dp.pf", pf);
-  }).catch(e => alert(`저장소 저장에 실패했습니다 (${e.message}). 변경은 이 브라우저에 남아 있습니다.\n토큰의 Contents 쓰기 권한을 확인해 주세요.`));
+const fromB64 = s => Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0));
+async function putFile(path, text, sha, message) {
+  const r = await gh(`contents/${path}`, {method: "PUT", body: JSON.stringify({message, branch: "main", content: b64(text), ...(sha && {sha})})});
+  if (!r.ok) throw new Error(r.status);
 }
-// 저장소 목록이 더 새것이면 가져온다. 아직 안 올린 내 변경이 있으면 지우지 않는다.
+async function getFile(path) {
+  const r = await gh(`contents/${path}`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function push() {
+  if (busy || !isDirty() || !canEdit()) return;
+  busy = true; updateSave();
+  try {
+    const file = await getFile(PF_PATH);
+    if (file) {
+      const theirs = JSON.parse(new TextDecoder().decode(fromB64(file.content)));
+      if ((theirs.updated || 0) > (saved.updated || 0)) {     // 내가 본 뒤에 다른 사람이 저장함
+        if (confirm("다른 사람이 먼저 저장한 내용이 있어 저장하지 않았습니다.\n\n[확인] 그 내용을 불러오기 (내 변경은 버림)\n[취소] 내 화면 그대로 두기")) {
+          saved = theirs; pf = copy(theirs);
+        }
+        return;
+      }
+    }
+    const next = {active: copy(pf.active), history: copy(pf.history), updated: Date.now()};
+    await putFile(PF_PATH, JSON.stringify(next, null, 1), file?.sha, "portfolio: update");
+    saved = next; pf.updated = next.updated;
+    toast("저장했습니다");
+  } catch (e) {
+    alert(`저장하지 못했습니다 (${e.message}). 변경은 화면에 남아 있습니다.\n설정의 토큰이 만료되지 않았는지 확인해 주세요.`);
+  } finally { busy = false; render(); }
+}
+// 저장소 목록이 더 새것이면 가져온다. 저장 안 한 변경이 있으면 건드리지 않는다.
 async function syncPortfolio() {
-  await saving;
+  if (busy || isDirty()) return;
   let remote = null;
   try {
     if (store.get("dp.token", "")) {
@@ -84,9 +95,47 @@ async function syncPortfolio() {
       if (r.ok) remote = await r.json();
     }
   } catch { return; }
-  if (!remote) return;
-  if (!pf.dirty && (remote.updated || 0) >= (pf.updated || 0)) { pf = {...remote, base: remote.updated}; store.set("dp.pf", pf); }
-  else if (pf.dirty) push();
+  if (remote && !isDirty() && (remote.updated || 0) >= (saved.updated || 0)) { saved = remote; pf = copy(remote); }
+}
+
+// ---------- 비밀번호: 토큰을 비밀번호로 암호화해 data/lock.json 에 둔다 ----------
+const LOCK_PATH = "docs/data/lock.json", ITER = 600000;
+const toB64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+async function keyFrom(password, salt, iterations) {
+  const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt, iterations}, raw, {name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"]);
+}
+async function unlock() {
+  const password = $("#pw").value;
+  if (!password) return;
+  const r = await fetch(`data/lock.json?t=${Date.now()}`, {cache: "no-store"});
+  if (!r.ok) return alert("아직 비밀번호가 만들어지지 않았습니다. 오른쪽 위 설정에서 먼저 만들어 주세요.\n(방금 만들었다면 1~2분 뒤 다시 시도)");
+  const box = await r.json();
+  let token;
+  try {
+    const key = await keyFrom(password, fromB64(box.salt), box.iter);
+    token = new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: fromB64(box.iv)}, key, fromB64(box.data)));
+  } catch { return alert("비밀번호가 맞지 않습니다."); }
+  store.set("dp.token", token);
+  $("#pwDlg").close();
+  await load(); toast("확인됐습니다. 이어서 변경하세요");
+}
+async function makePassword() {
+  const token = $("#token").value.trim(), pw = $("#pw1").value;
+  if (!token) return alert("토큰을 입력해 주세요.");
+  if (pw.length < 4) return alert("비밀번호는 4자 이상으로 정해 주세요.");
+  if (pw !== $("#pw2").value) return alert("비밀번호 두 칸이 다릅니다.");
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data_ = await crypto.subtle.encrypt({name: "AES-GCM", iv}, await keyFrom(pw, salt, ITER), new TextEncoder().encode(token));
+  const before = store.get("dp.token", "");
+  store.set("dp.token", token);
+  try {
+    const file = await getFile(LOCK_PATH);
+    await putFile(LOCK_PATH, JSON.stringify({iter: ITER, salt: toB64(salt), iv: toB64(iv), data: toB64(data_)}), file?.sha, "password: update");
+  } catch (e) { store.set("dp.token", before); return alert(`만들지 못했습니다 (${e.message}). 토큰의 Contents 쓰기 권한을 확인해 주세요.`); }
+  $("#token").value = $("#pw1").value = $("#pw2").value = "";
+  $("#conf").close(); updateSave();
+  alert("비밀번호를 만들었습니다. 1~2분 뒤부터 다른 PC에서도 이 비밀번호를 쓸 수 있습니다.");
 }
 
 const krDay = () => data.kr.dates.at(-1);                 // 국내 최신 거래일
@@ -108,10 +157,9 @@ function closeFor(m, ticker, D) {
   return i < 0 || e.c[i] == null ? null : {date: src.dates[i], price: e.c[i]};
 }
 // 편입일의 종가가 확정되면 기준가를 고정한다 (장중 값은 고정하지 않음)
-function fixBases() {
-  if (!data.kr) return;
+function fill_(book) {
   let changed = false;
-  for (const it of [...pf.active, ...pf.history]) {
+  for (const it of [...book.active, ...book.history]) {
     const fill = (date, key) => {
       if (it[key] != null || !date || date > krDay() || (it.market === "kr" && data.kr.intraday && date === krDay())) return;
       const c = closeFor(it.market, it.ticker, date);
@@ -120,7 +168,22 @@ function fixBases() {
     fill(it.date, "base");
     if (it.out) fill(it.out, "exit");
   }
-  if (changed) save();
+  return changed;
+}
+// 자동으로 채운 기준가는 '변경'으로 치지 않는다. 사용자의 변경이 없을 때만 조용히 저장한다.
+function fixBases() {
+  if (!data.kr) return;
+  const dirty = isDirty(), filled = fill_(saved);
+  fill_(pf);
+  if (filled && !dirty && store.get("dp.token", "")) {
+    getFile(PF_PATH).then(async file => {
+      const theirs = file && JSON.parse(new TextDecoder().decode(fromB64(file.content)));
+      if (theirs && (theirs.updated || 0) > (saved.updated || 0)) return;
+      const next = {...saved, updated: Date.now()};
+      await putFile(PF_PATH, JSON.stringify(next, null, 1), file?.sha, "portfolio: base price");
+      saved.updated = next.updated;
+    }).catch(() => {});
+  }
 }
 
 const fmt = (m, v) => v == null ? "-" : m === "kr" ? Math.round(v).toLocaleString("en-US") : v.toFixed(2);
@@ -157,6 +220,7 @@ function rowOf(it) {
 }
 
 function render() {
+  updateSave();
   const view = $("#view"); view.replaceChildren();
   if (!data.kr) { view.textContent = "시세 데이터가 아직 없습니다. GitHub의 Actions 탭에서 Update prices를 all로 한 번 실행해 주세요."; return; }
   const usDay = usDayBefore(today());
@@ -246,7 +310,7 @@ function openEdit(market, item, from) {
     if (same) Object.assign(next, {base: item.base, baseDate: item.baseDate});
     else if (base && !(item && (item.ticker !== ticker || item.date !== date) && String(item.base) === base)) next.base = Number(base);
     if (item) pf.active[pf.active.indexOf(now)] = next; else pf.active.push(next);
-    save(); fixBases(); render();
+    fixBases(); render();
   };
   dlg.showModal();
 }
@@ -275,7 +339,6 @@ function drag(e, market) {
       if (after.every(x => pf.active.includes(x))) {
         let n = 0;
         pf.active = pf.active.map(x => x.market === market ? after[n++] : x);
-        save();
       }
     }
     render();
@@ -286,7 +349,7 @@ function purge(it) {
   if (!canEdit()) return;
   if (!confirm(`${it.ticker} 편출 기록을 삭제할까요?\n투자 포인트와 변경 기록도 함께 지워지며 재편입에 불러올 수 없습니다.`)) return;
   pf.history.splice(pf.history.indexOf(it), 1);
-  save(); render();
+  render();
 }
 
 function remove(it) {
@@ -296,7 +359,7 @@ function remove(it) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < it.date) return alert("날짜를 확인해 주세요.");
   pf.active.splice(pf.active.indexOf(it), 1);
   pf.history.unshift({...it, out: d});
-  save(); fixBases(); render();
+  fixBases(); render();
 }
 
 // ---------------- 워드(하나형식) ----------------
@@ -407,7 +470,7 @@ function behind() {
 }
 // 새로고침 = GitHub에 이미 게시된 데이터를 다시 읽는다
 async function refresh() {
-  const stamp = () => [data.kr?.generated_at, data.us?.generated_at, pf.updated].join("|");
+  const stamp = () => [data.kr?.generated_at, data.us?.generated_at, saved.updated].join("|");
   const btn = $("#reload"), before = stamp();
   btn.disabled = true;
   const ok = await load();
@@ -425,15 +488,22 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 $("#word").onclick = async () => {
     if (!data.kr || !data.us) return alert("시세 데이터가 없습니다.");
   const issues = pf.active.filter(it => rowOf(it).warn).map(it => `${it.ticker}: ${rowOf(it).warn}`);
+  if (isDirty()) issues.push("저장하지 않은 변경이 워드에 반영됩니다.");
   if (data.kr.intraday) issues.push("국내는 장중 현재가입니다 (확정 종가 아님).");
   if (issues.length && !confirm(issues.join("\n") + "\n\n그래도 내려받을까요?")) return;
   try { download(await buildWord(), fileName() + ".docx"); } catch (e) { alert(e.message); }
 };
-$("#settings").onclick = () => {
-  $("#token").value = store.get("dp.token", "");
-  $("#conf").showModal();
+$("#save").onclick = push;
+$("#settings").onclick = () => $("#conf").showModal();
+$("#pwOk").onclick = unlock;
+$("#pw").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); unlock(); } };
+$("#forget").onclick = () => {
+  if (isDirty() && !confirm("저장하지 않은 변경이 있습니다. 버리고 권한을 지울까요?")) return;
+  localStorage.removeItem("dp.token"); pf = copy(saved); $("#conf").close(); render(); toast("이 PC의 권한을 지웠습니다");
 };
-$("#token").onchange = e => { store.set("dp.token", e.target.value.trim()); if (e.target.value.trim()) push(); };
+$("#makePw").onclick = makePassword;
+// 저장하지 않고 창을 닫거나 다시 읽으려 하면 브라우저가 경고창을 띄운다
+addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
 // 다른 탭에 갔다 돌아오면 최신 내용을 다시 읽는다
 window.addEventListener("focus", () => { if (!document.querySelector("dialog[open]")) load(); });
 load();

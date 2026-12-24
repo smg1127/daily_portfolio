@@ -42,6 +42,8 @@ button.hit:hover{background:var(--head)}
 .grip{cursor:grab;touch-action:none;user-select:none;font-size:18px;color:#888;padding:2px 0}
 tr.dragging{background:var(--head);opacity:.85}
 body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
+#save:not(:disabled){background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
 </style>
 </head>
 <body>
@@ -49,6 +51,7 @@ body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
   <h1>Daily Portfolio</h1>
   <div id="status">불러오는 중…</div>
   <button id="reload" title="게시된 최신 데이터를 다시 불러옵니다">↻ 새로고침</button>
+  <button id="save" disabled>변경내용 저장</button>
   <button id="word" class="main">하나형식(워드)</button>
   <button id="settings">설정</button>
 </header>
@@ -66,10 +69,18 @@ body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
   <div class="row"><button value="cancel" formnovalidate>취소</button><button value="ok" class="main">저장</button></div>
 </form></dialog>
 
+<dialog id="pwDlg"><form method="dialog">
+  <h3>비밀번호 입력</h3>
+  <label>종목을 바꾸려면 비밀번호가 필요합니다<input id="pw" type="password" autocomplete="current-password"></label>
+  <div class="row"><button value="cancel">취소</button><button type="button" id="pwOk" class="main">확인</button></div>
+</form></dialog>
+
 <dialog id="conf"><form method="dialog">
-  <h3>설정</h3>
-  <label>GitHub 토큰 <span class="hint">종목 변경 저장용. 이 브라우저에만 저장</span><input id="token" type="password" autocomplete="off"></label>
-  <div class="row"><button value="ok" class="main">닫기</button></div>
+  <h3>설정 (관리자용: 비밀번호 만들기·바꾸기)</h3>
+  <label>GitHub 토큰 <span class="hint">daily_portfolio 전용, Contents 읽기·쓰기</span><input id="token" type="password" autocomplete="off"></label>
+  <label>새 비밀번호 <span class="hint">4자 이상. 숫자·영문 대소문자·특수문자 가능</span><input id="pw1" type="password" autocomplete="new-password"></label>
+  <label>새 비밀번호 확인<input id="pw2" type="password" autocomplete="new-password"></label>
+  <div class="row"><button type="button" id="forget">이 PC의 권한 지우기</button><button type="button" id="makePw" class="main">비밀번호 만들기</button><button value="ok">닫기</button></div>
 </form></dialog>
 
 <script src="vendor/jszip.min.js"></script>
