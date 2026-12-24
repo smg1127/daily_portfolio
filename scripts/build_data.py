@@ -38,6 +38,10 @@ def save(name, meta, etf):
     head = json.dumps(meta, ensure_ascii=False)[:-1]
     body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, ensure_ascii=False, separators=(',', ':'))}" for k, v in sorted(etf.items()))
     os.makedirs(OUT, exist_ok=True)
+    old = load(name)
+    if old and old.get("etf") == etf and all(old.get(k) == v for k, v in meta.items() if k != "generated_at"):
+        print(f"[{name}] 바뀐 값 없음")   # 같으면 다시 쓰지 않는다(불필요한 커밋·배포 방지)
+        return
     with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
         f.write(head + ',"etf":{\n' + body + "\n}}\n")
 
@@ -61,7 +65,7 @@ def build_kr(full):
     dates = ref[-KEEP:]
     last = dates[-1]
     today = now.date().isoformat()
-    intraday = last == today and now.time() < dt.time(15, 31)
+    intraday = last == today and now.time() < dt.time(15, 35)   # 15:35 이후 실행분이 확정 종가
     old = load("kr.json")
     reusable = (not full and old and old.get("dates") and dates[-2] in old["dates"]
                 and not (old.get("intraday") and old["dates"][-1] != last))  # 지난 장중 값은 종가로 쓰지 않는다
