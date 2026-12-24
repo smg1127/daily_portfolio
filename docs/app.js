@@ -1,6 +1,7 @@
 "use strict";
-// 종목·투자포인트는 저장 서버(Google Apps Script, apps-script/Code.gs)에 있고, 누구나 보고 바꿀 수 있다.
-// 화면은 '변경 한 건'씩 보내고 서버가 순서대로 반영한다. 워드 양식은 data/hana_template.docx.
+// 종목·투자포인트(data/portfolio.json)와 워드 양식(data/hana_template.docx)은 저장소에 있어 어디서나 자동으로 뜬다.
+// 사이트에서 바꾼 내용은 GitHub 토큰이 있으면 저장소에도 저장하고, 없으면 이 브라우저에만 남는다.
+const REPO = "smg1127/daily_portfolio";
 // KRX 휴장일. 해마다 추가해야 한다.
 const HOLIDAYS = new Set(("2026-12-25 2026-12-31 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 " +
   "2027-07-19 2027-08-16 2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27 2027-12-31").split(" "));
@@ -25,35 +26,67 @@ const store = {
 let pf = store.get("dp.pf", {active: [], history: []});
 let data = {kr: null, us: null};
 let tab = "now";
-async function api(body) {
-  const r = await fetch(body ? API_URL : `${API_URL}?t=${Date.now()}`,
-    body ? {method: "POST", body: JSON.stringify(body)} : {cache: "no-store"});   // 머리글을 붙이지 않아야 CORS 사전요청이 없다
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
+const PF_PATH = "docs/data/portfolio.json";
+let saving = Promise.resolve();
+const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${REPO}/${path}`, {...opt, cache: "no-store",
+  headers: {Authorization: `Bearer ${store.get("dp.token", "")}`, Accept: "application/vnd.github+json", ...opt.headers}});
+const b64 = text => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+function save() {
+  pf.updated = Date.now();
+  pf.dirty = true;            // 저장소에 아직 안 올라간 변경
+  store.set("dp.pf", pf);
+  push();
 }
-function adopt(state) { pf = state; store.set("dp.pf", pf); }
-let queue = Promise.resolve();
-// 변경 한 건을 보내고, 서버가 돌려준 최신 목록으로 화면을 바꾼다
-function act(body) {
-  return queue = queue.then(async () => {
-    if (!API_URL) return alert("저장 서버 주소(config.js)가 아직 없어 변경할 수 없습니다.");
-    try {
-      const res = await api(body);
-      if (res.state) adopt(res.state);
-      if (res.error) alert(res.error);
-      fixBases(); render();
-    } catch { alert("저장에 실패했습니다. 인터넷 연결을 확인하고 다시 해 주세요."); }
-  });
+// 변경 전에 토큰이 있는지 확인하고, 없으면 입력창을 연다
+function canEdit() {
+  if (store.get("dp.token", "")) return true;
+  alert("종목을 바꾸려면 GitHub 토큰이 필요합니다. 설정 창에 입력한 뒤 다시 눌러 주세요.");
+  $("#settings").click();
+  return false;
 }
+function push() {
+  if (!store.get("dp.token", "")) return;
+  saving = saving.then(async () => {
+    if (!pf.dirty) return;
+    const sent = pf.updated;
+    const cur = await gh(`contents/${PF_PATH}`);
+    if (!cur.ok && cur.status !== 404) throw new Error(cur.status);
+    const body = {message: "portfolio: update", branch: "main",
+      content: b64(JSON.stringify({active: pf.active, history: pf.history, updated: sent}, null, 1))};
+    if (cur.ok) {
+      const file = await cur.json();
+      const theirs = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0))));
+      if ((theirs.updated || 0) > (pf.base || 0)) {          // 내가 본 뒤에 다른 사람이 저장함
+        pf = {...theirs, base: theirs.updated}; store.set("dp.pf", pf); render();
+        return alert("다른 PC에서 먼저 바꾼 내용이 있어 최신 목록을 불러왔습니다.\n방금 하신 변경은 저장되지 않았으니 다시 해 주세요.");
+      }
+      body.sha = file.sha;
+    }
+    const r = await gh(`contents/${PF_PATH}`, {method: "PUT", body: JSON.stringify(body)});
+    if (!r.ok) throw new Error(r.status);
+    pf.base = sent;
+    if (pf.updated === sent) pf.dirty = false;
+    store.set("dp.pf", pf);
+  }).catch(e => alert(`저장소 저장에 실패했습니다 (${e.message}). 변경은 이 브라우저에 남아 있습니다.\n토큰의 Contents 쓰기 권한을 확인해 주세요.`));
+}
+// 저장소 목록이 더 새것이면 가져온다. 아직 안 올린 내 변경이 있으면 지우지 않는다.
 async function syncPortfolio() {
-  await queue;
+  await saving;
+  let remote = null;
   try {
-    const seed = async () => (await fetch(`data/portfolio.json?t=${Date.now()}`, {cache: "no-store"})).json();
-    if (!API_URL) return adopt(await seed());
-    let res = await api();
-    if (!res.state) res = await api({op: "init", state: await seed()});   // 맨 처음 한 번
-    adopt(res.state);
-  } catch { $("#status").textContent = "저장 서버에 연결하지 못했습니다. 마지막으로 본 목록을 표시합니다."; }
+    if (store.get("dp.token", "")) {
+      const r = await gh(`contents/${PF_PATH}`, {headers: {Accept: "application/vnd.github.raw+json"}});
+      if (r.ok) remote = await r.json();
+    }
+    if (!remote) {
+      const r = await fetch(`data/portfolio.json?t=${Date.now()}`, {cache: "no-store"});
+      if (r.ok) remote = await r.json();
+    }
+  } catch { return; }
+  if (!remote) return;
+  if (!pf.dirty && (remote.updated || 0) >= (pf.updated || 0)) { pf = {...remote, base: remote.updated}; store.set("dp.pf", pf); }
+  else if (pf.dirty) push();
 }
 
 function nextBizDay(iso) {
@@ -75,17 +108,17 @@ function closeFor(m, ticker, D) {
 // 편입일의 종가가 확정되면 기준가를 고정한다 (장중 값은 고정하지 않음)
 function fixBases() {
   if (!data.kr) return;
+  let changed = false;
   for (const it of [...pf.active, ...pf.history]) {
     const fill = (date, key) => {
       if (it[key] != null || !date || date > krDay() || (it.market === "kr" && data.kr.intraday && date === krDay())) return;
       const c = closeFor(it.market, it.ticker, date);
-      if (!c) return;
-      it[key] = c.price; it[key + "Date"] = c.date;
-      if (API_URL && it.id) act({op: "fill", id: it.id, key, price: c.price, date: c.date});
+      if (c) { it[key] = c.price; it[key + "Date"] = c.date; changed = true; }
     };
     fill(it.date, "base");
     if (it.out) fill(it.out, "exit");
   }
+  if (changed) save();
 }
 
 const fmt = (m, v) => v == null ? "-" : m === "kr" ? Math.round(v).toLocaleString("en-US") : v.toFixed(2);
@@ -188,6 +221,7 @@ function suggest(market) {
 }
 
 function openEdit(market, item, from) {
+  if (!canEdit()) return;
   const src = item || from;
   $("#editTitle").textContent = `${MK[market]} ${item ? "수정" : from ? "재편입" : "편입"}`;
   $("#fTicker").value = src?.ticker ?? ""; $("#fName").value = src?.name ?? ""; $("#fPoint").value = src?.point ?? "";
@@ -199,27 +233,44 @@ function openEdit(market, item, from) {
   dlg.onclose = () => {
     if (dlg.returnValue !== "ok") return;
     const ticker = $("#fTicker").value.trim().toUpperCase(), date = $("#fDate").value;
+    const now = item && pf.active.find(x => x.market === market && x.ticker === item.ticker);
+    if (item && !now) return alert("그 사이 목록이 바뀌었습니다. 다시 시도해 주세요.");
+    if (pf.active.some(x => x !== now && x.market === market && x.ticker === ticker)) return alert("이미 편입된 종목입니다.");
     const next = {market, ticker, date, name: $("#fName").value.trim(), point: $("#fPoint").value.trim()};
     const base = $("#fBase").value;
     const same = item && item.ticker === ticker && item.date === date && String(item.base ?? "") === base;
     if (same) Object.assign(next, {base: item.base, baseDate: item.baseDate});
     else if (base && !(item && (item.ticker !== ticker || item.date !== date) && String(item.base) === base)) next.base = Number(base);
-    act(item ? {op: "update", id: item.id, item: next} : {op: "add", item: next});
+    if (item) pf.active[pf.active.indexOf(now)] = next; else pf.active.push(next);
+    save(); fixBases(); render();
   };
   dlg.showModal();
 }
 
 // 같은 시장 안에서 위(-1)·아래(+1)로 옮긴다. 워드에도 이 순서로 들어간다
-function move(it, step) { act({op: "move", id: it.id, step}); }
+function move(it, step) {
+  if (!canEdit()) return;
+  const list = pf.active.filter(x => x.market === it.market), other = list[list.indexOf(it) + step];
+  if (!other) return;
+  const a = pf.active.indexOf(it), b = pf.active.indexOf(other);
+  [pf.active[a], pf.active[b]] = [other, it];
+  save(); render();
+}
 function purge(it) {
-  if (confirm(`${it.ticker} 편출 기록을 삭제할까요?\n투자 포인트와 변경 기록도 함께 지워지며 모두에게서 사라집니다.`)) act({op: "purge", id: it.id});
+  if (!canEdit()) return;
+  if (!confirm(`${it.ticker} 편출 기록을 삭제할까요?\n투자 포인트와 변경 기록도 함께 지워지며 재편입에 불러올 수 없습니다.`)) return;
+  pf.history.splice(pf.history.indexOf(it), 1);
+  save(); render();
 }
 
 function remove(it) {
+  if (!canEdit()) return;
   const d = prompt(`${it.ticker} 편출일 (YYYY-MM-DD)\n투자 포인트는 이력에 보관됩니다.`, krDay());
   if (d === null) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < it.date) return alert("날짜를 확인해 주세요.");
-  act({op: "remove", id: it.id, date: d});
+  pf.active.splice(pf.active.indexOf(it), 1);
+  pf.history.unshift({...it, out: d});
+  save(); fixBases(); render();
 }
 
 // ---------------- 워드(하나형식) ----------------
@@ -296,12 +347,15 @@ async function load() {
 }
 
 async function fetchNow() {
-  if (!API_URL) return alert("저장 서버 주소(config.js)가 아직 없습니다.");
+  const token = store.get("dp.token", "");
+  if (!token) return alert("설정에서 GitHub 토큰을 먼저 입력해 주세요.");
   const btn = $("#fetchNow"), before = data.kr?.generated_at;
   btn.disabled = true; btn.textContent = "받는 중…";
   try {
-    const res = await api({op: "fetch"});
-    if (res.error) throw new Error(res.error);
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/update.yml/dispatches`, {
+      method: "POST", headers: {Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json"},
+      body: JSON.stringify({ref: "main", inputs: {market: "kr"}})});
+    if (!r.ok) throw new Error(`요청 실패 (${r.status}). 토큰 권한을 확인해 주세요.`);
     for (let i = 0; i < 36; i++) {
       await new Promise(ok => setTimeout(ok, 10000));
       await load();
@@ -324,6 +378,11 @@ $("#word").onclick = async () => {
   if (issues.length && !confirm(issues.join("\n") + "\n\n그래도 내려받을까요?")) return;
   try { download(await buildWord(), fileName() + ".docx"); } catch (e) { alert(e.message); }
 };
+$("#settings").onclick = () => {
+  $("#token").value = store.get("dp.token", "");
+  $("#conf").showModal();
+};
+$("#token").onchange = e => { store.set("dp.token", e.target.value.trim()); if (e.target.value.trim()) push(); };
 // 다른 탭에 갔다 돌아오면 최신 내용을 다시 읽는다
 window.addEventListener("focus", () => { if (!document.querySelector("dialog[open]")) load(); });
 load();
