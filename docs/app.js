@@ -329,20 +329,26 @@ function render() {
 }
 
 function renderHist(view) {
+  const table = (heads, rows) => el("table", {className: "main-table"}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
+  const nameOf = it => rowOf(it).name.replace(new RegExp(`\\n?\\(${it.ticker}\\)`), "").replace(it.market === "us" ? it.ticker : "", "").trim().replace(/^\((.*)\)$/s, "$1").replace(/\n/g, " ");
+  for (const m of ["kr", "us"]) {
+    const rows = pf.history.filter(x => x.market === m).sort((a, b) => b.out.localeCompare(a.out)).map(it => {
+      const pt = el("div", {className: "clamp", title: "눌러서 펼치기"}, ...rowOf(it).points.map(p => el("div", {className: "bl", textContent: "• " + p})));
+      pt.onclick = () => pt.classList.toggle("clamp");
+      return el("tr", {}, el("td", {textContent: it.ticker}), el("td", {className: "name", textContent: nameOf(it)}),
+        el("td", {className: "num date", textContent: dot(it.date)}), el("td", {className: "num out", textContent: dot(it.out)}),
+        ...[fmt(m, it.base), fmt(m, it.exit), pct(it.base, it.exit)].map(x => el("td", {className: "num", textContent: x})),
+        el("td", {className: "pt"}, pt),
+        el("td", {className: "tools"}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(m, null, it)}),
+          el("button", {className: "small", textContent: "삭제", onclick: () => purge(it)})));
+    });
+    view.append(el("section", {className: "gap"}, el("h2", {textContent: `${MK[m]} 편출 종목 (${rows.length})`}),
+      table(["티커", m === "kr" ? "종목명" : "기초자산", "편입일", "편출일", "기준가", "편출가", "수익률", "투자 포인트", ""], rows)));
+  }
   const events = [...pf.active, ...pf.history].flatMap(it =>
     [{d: it.date, type: "편입", it}, ...(it.out ? [{d: it.out, type: "편출", it}] : [])]).sort((a, b) => b.d.localeCompare(a.d));
-  const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
-  view.append(el("section", {}, el("h2", {textContent: "편출 종목 (투자 포인트 보관)"}),
-    table(["시장", "종목", "편입일", "편출일", "기준가", "편출가", "수익률", "투자 포인트", ""], pf.history.map(it => {
-      const name = rowOf(it).name;
-      return el("tr", {}, ...[MK[it.market]].map(x => el("td", {textContent: x})), el("td", {className: "name", textContent: name}),
-        ...[dot(it.date), dot(it.out), fmt(it.market, it.base), fmt(it.market, it.exit), pct(it.base, it.exit)].map(x => el("td", {className: "num", textContent: x})),
-        el("td", {className: "pt", textContent: it.point}),
-        el("td", {className: "tools"}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(it.market, null, it)}),
-                     el("button", {className: "small", textContent: "삭제", onclick: () => purge(it)})));
-    }))),
-    el("br"), el("section", {}, el("h2", {textContent: "변경 기록"}), table(["날짜", "구분", "시장", "종목"],
-      events.map(e => el("tr", {}, ...[dot(e.d), e.type, MK[e.it.market], e.it.ticker].map(x => el("td", {textContent: x})))))));
+  view.append(el("details", {}, el("summary", {textContent: "전체 변경 기록 보기"}), el("section", {}, table(["날짜", "구분", "시장", "티커"],
+    events.map(e => el("tr", {}, ...[dot(e.d), e.type, MK[e.it.market], e.it.ticker].map(x => el("td", {textContent: x}))))))));
 }
 
 // 티커나 종목명 일부를 넣으면 후보를 보여준다
