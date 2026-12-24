@@ -279,6 +279,8 @@ function rowOf(it) {
   }
   let name = it.name?.trim();
   if (!name) name = it.market === "kr" ? (e?.n ?? it.ticker).replace(/ /, "\n") : it.ticker;
+  // 옮겨 온 편출 기록처럼 한 줄로 된 국내 종목명은 '운용사 (미국·글로벌) / 이름' 으로 나눈다
+  else if (it.out && it.market === "kr" && !name.includes("\n")) name = name.replace(/^(\S+(?: (?:미국|글로벌|코리아))?) ?/, "$1\n");
   if (!name.includes(it.ticker)) name += `\n(${it.ticker})`;
   return {name, date: dot(it.date), base: fmt(it.market, base), prev: fmt(it.market, prev?.price),
           ret: isNew ? "신규편입" : pct(base, prev?.price), points: (it.point || "").split("\n").map(s => s.replace(/^\s*[•·\-]\s*/, "").trim()).filter(Boolean), warn};
@@ -336,20 +338,18 @@ function render() {
 
 function renderHist(view) {
   const table = (heads, rows, cls = "") => el("table", {className: "main-table " + cls}, el("tr", {}, ...heads.map(h => el("th", {textContent: h}))), ...rows);
-  const nameOf = it => rowOf(it).name.replace(new RegExp(`\\n?\\(${it.ticker}\\)`), "").replace(it.market === "us" ? it.ticker : "", "").trim().replace(/^\((.*)\)$/s, "$1");
   for (const m of ["kr", "us"]) {
     const rows = pf.history.filter(x => x.market === m).sort((a, b) => b.out.localeCompare(a.out)).map(it => {
       const pt = el("div", {className: "clamp", title: "눌러서 펼치기"}, ...rowOf(it).points.map(p => el("div", {className: "bl", textContent: "• " + p})));
       pt.onclick = () => pt.classList.toggle("clamp");
-      return el("tr", {}, el("td", {textContent: it.ticker}), el("td", {className: "name", textContent: nameOf(it)}),
+      return el("tr", {}, el("td", {className: "name", textContent: rowOf(it).name}),
         el("td", {className: "num date", textContent: dot(it.date)}), el("td", {className: "num out", textContent: dot(it.out)}),
-        ...[fmt(m, it.base), fmt(m, it.exit), pct(it.base, it.exit)].map(x => el("td", {className: "num", textContent: x})),
         el("td", {className: "pt"}, pt),
         el("td", {className: "tools"}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(m, null, it)}),
           el("button", {className: "small", textContent: "삭제", onclick: () => purge(it)})));
     });
     view.append(el("section", {className: "gap"}, el("h2", {textContent: `${MK[m]} 편출 종목 (${rows.length})`}),
-      table(["티커", m === "kr" ? "종목명" : "기초자산", "편입일", "편출일", "기준가", "편출가", "수익률", "투자 포인트", ""], rows, "cards old")));
+      table(["종목", "편입일", "편출일", "투자 포인트", ""], rows, "cards old")));
   }
   const events = [...pf.active, ...pf.history].flatMap(it =>
     [{d: it.date, type: "편입", it}, ...(it.out ? [{d: it.out, type: "편출", it}] : [])]).sort((a, b) => b.d.localeCompare(a.d));
@@ -381,7 +381,7 @@ function openEdit(market, item, from) {
   if (!canEdit()) return;
   const src = item || from;
   $("#editTitle").textContent = `${MK[market]} ${item ? "수정" : from ? "재편입" : "편입"}`;
-  $("#fTicker").value = src?.ticker ?? ""; $("#fName").value = src?.name ?? ""; $("#fPoint").value = src?.point ?? "";
+  $("#fTicker").value = src?.ticker ?? ""; $("#fName").value = from ? rowOf(from).name : item?.name ?? ""; $("#fPoint").value = src?.point ?? "";
   $("#fDate").value = item?.date ?? (data.kr ? krDay() : new Date().toLocaleDateString("sv"));
   $("#fBase").value = item?.base ?? "";
   const dlg = $("#edit"); dlg.returnValue = "";
