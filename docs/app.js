@@ -155,7 +155,10 @@ function render() {
         el("td", {className: "num", textContent: r.date}), el("td", {className: "num", textContent: r.base}),
         el("td", {className: "num", textContent: r.prev}), el("td", {className: "num " + cls, textContent: r.ret}),
         el("td", {className: "pt"}, pt),
-        el("td", {}, el("button", {className: "small", textContent: "수정", onclick: () => openEdit(m, it)}),
+        el("td", {className: "tools"},
+                     el("button", {className: "small", textContent: "▲", title: "위로", onclick: () => move(it, -1)}),
+                     el("button", {className: "small", textContent: "▼", title: "아래로", onclick: () => move(it, 1)}),
+                     el("button", {className: "small", textContent: "수정", onclick: () => openEdit(m, it)}),
                      el("button", {className: "small", textContent: "편출", onclick: () => remove(it)}))));
     }
     cols.append(el("section", {}, el("h2", {}, MK[m], el("button", {textContent: "+ 종목 편입", onclick: () => openEdit(m)})), t));
@@ -173,7 +176,8 @@ function renderHist(view) {
       return el("tr", {}, ...[MK[it.market]].map(x => el("td", {textContent: x})), el("td", {className: "name", textContent: name}),
         ...[dot(it.date), dot(it.out), fmt(it.market, it.base), fmt(it.market, it.exit), pct(it.base, it.exit)].map(x => el("td", {className: "num", textContent: x})),
         el("td", {className: "pt", textContent: it.point}),
-        el("td", {}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(it.market, null, it)})));
+        el("td", {className: "tools"}, el("button", {className: "small", textContent: "재편입", onclick: () => openEdit(it.market, null, it)}),
+                     el("button", {className: "small", textContent: "삭제", onclick: () => purge(it)})));
     }))),
     el("br"), el("section", {}, el("h2", {textContent: "변경 기록"}), table(["날짜", "구분", "시장", "종목"],
       events.map(e => el("tr", {}, ...[dot(e.d), e.type, MK[e.it.market], e.it.ticker].map(x => el("td", {textContent: x})))))));
@@ -221,6 +225,20 @@ function openEdit(market, item, from) {
     save(); fixBases(); render();
   };
   dlg.showModal();
+}
+
+// 같은 시장 안에서 위(-1)·아래(+1)로 옮긴다. 워드에도 이 순서로 들어간다
+function move(it, step) {
+  const list = pf.active.filter(x => x.market === it.market), other = list[list.indexOf(it) + step];
+  if (!other) return;
+  const a = pf.active.indexOf(it), b = pf.active.indexOf(other);
+  [pf.active[a], pf.active[b]] = [other, it];
+  save(); render();
+}
+function purge(it) {
+  if (!confirm(`${it.ticker} 편출 기록을 삭제할까요?\n투자 포인트와 변경 기록도 함께 지워지며 재편입에 불러올 수 없습니다.`)) return;
+  pf.history.splice(pf.history.indexOf(it), 1);
+  save(); render();
 }
 
 function remove(it) {
