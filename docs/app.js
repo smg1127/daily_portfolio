@@ -91,10 +91,14 @@ async function syncPortfolio() {
 
 const krDay = () => data.kr.dates.at(-1);                 // 국내 최신 거래일
 const today = () => new Date().toLocaleDateString("sv", {timeZone: "Asia/Seoul"});   // 돌리는 날(한국시간)
-function fileName() {                                      // 파일 이름 = 돌리는 날의 다음 날
-  const d = new Date(today() + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1);
-  return "ETF_Portfolio_" + d.toISOString().slice(5, 10).replace("-", "");
+function nextBizDay(iso) {                                 // 주말·국내 휴장일을 건너뛴 다음 날
+  const d = new Date(iso + "T00:00:00Z");
+  do d.setUTCDate(d.getUTCDate() + 1);
+  while (d.getUTCDay() % 6 === 0 || HOLIDAYS.has(d.toISOString().slice(0, 10)));
+  return d.toISOString().slice(0, 10);
 }
+// 파일 이름 = 돌리는 날(한국시간)의 다음 영업일
+const fileName = () => "ETF_Portfolio_" + nextBizDay(today()).slice(5).replace("-", "");
 
 // 작성일/편입일 D 에 대응하는 종가: 국내 = D 당일, 미국 = D 전 마지막 거래일
 function closeFor(m, ticker, D) {
