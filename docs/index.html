@@ -45,6 +45,7 @@ body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
 #save:not(:disabled){background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
 button:disabled{opacity:.45;cursor:default}
 #unsaved{position:sticky;top:0;z-index:5;background:#fff1e6;border-bottom:2px solid #e8590c;padding:8px 20px}
+.row2{flex-basis:100%;display:flex;gap:12px;justify-content:flex-end;margin-top:-4px}
 </style>
 </head>
 <body>
@@ -52,13 +53,16 @@ button:disabled{opacity:.45;cursor:default}
   <h1>Daily Portfolio</h1>
   <div id="status">불러오는 중…</div>
   <button id="reload" title="게시된 최신 데이터를 다시 불러옵니다">↻ 새로고침</button>
-  <button id="save" disabled>변경내용 저장</button>
   <button id="word" class="main">하나형식(워드)</button>
   <button id="settings">설정</button>
+  <div class="row2">
+    <button id="save" disabled>현재 변경내용 저장</button>
+    <button id="restore">이전 저장본으로 복구</button>
+  </div>
 </header>
 <div id="unsaved" hidden>
-  <b>저장하지 않은 변경이 있습니다.</b> 저장하려면 위의 <b>[변경내용 저장]</b>을 누르세요.<br>
-  창을 닫거나 새로 읽을 때 경고창이 뜨면 → 저장하려면 <b>[취소]</b>를 누른 뒤 <b>[변경내용 저장]</b>, 저장하지 않으려면 <b>[나가기]</b>(또는 [새로고침])를 누르세요.
+  <b>저장하지 않은 변경이 있습니다.</b> 저장하려면 위의 <b>[현재 변경내용 저장]</b>을 누르세요.<br>
+  창을 닫거나 새로 읽을 때 경고창이 뜨면 → 저장하려면 <b>[취소]</b>를 누른 뒤 <b>[현재 변경내용 저장]</b>, 저장하지 않으려면 <b>[나가기]</b>(또는 [새로고침])를 누르세요.
 </div>
 <nav><button data-tab="now" class="on">현재 포트폴리오</button><button data-tab="hist">편입·편출 이력</button></nav>
 <main id="view"></main>
@@ -78,6 +82,14 @@ button:disabled{opacity:.45;cursor:default}
   <h3>비밀번호 입력</h3>
   <label>종목을 바꾸려면 비밀번호가 필요합니다<input id="pw" type="password" autocomplete="current-password"></label>
   <div class="row"><button value="cancel">취소</button><button type="button" id="pwOk" class="main">확인</button></div>
+</form></dialog>
+
+<dialog id="restoreDlg"><form method="dialog">
+  <h3>이전 저장본으로 복구</h3>
+  <label>돌아갈 시점<select id="versions" size="8"></select></label>
+  <div id="preview"></div>
+  <p class="hint">복구하면 화면에만 먼저 불러옵니다. 확인한 뒤 [현재 변경내용 저장]을 눌러야 확정됩니다.</p>
+  <div class="row"><button value="cancel">취소</button><button type="button" id="restoreOk" class="main" disabled>이 시점으로 복구</button></div>
 </form></dialog>
 
 <dialog id="conf"><form method="dialog">

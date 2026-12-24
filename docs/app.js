@@ -41,7 +41,7 @@ function updateSave() {
   const btn = $("#save"), dirty = isDirty();
   btn.disabled = !dirty || busy;
   $("#unsaved").hidden = !dirty;
-  btn.textContent = busy ? "저장 중…" : "변경내용 저장";
+  btn.textContent = busy ? "저장 중…" : "현재 변경내용 저장";
 }
 // 종목을 바꿀 권한 확인: 이 브라우저에서 처음이면 비밀번호를 묻는다
 function canEdit() {
@@ -97,6 +97,56 @@ async function syncPortfolio() {
     }
   } catch { return; }
   if (remote && !isDirty() && (remote.updated || 0) >= (saved.updated || 0)) { saved = remote; pf = copy(remote); }
+}
+
+// ---------- 이전 저장본으로 복구: 저장할 때마다 남는 GitHub 기록에서 고른다 ----------
+let picked = null;                              // 미리보기 중인 저장본
+const when = iso => new Date(iso).toLocaleString("ko-KR", {timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+const kind = msg => msg.startsWith("portfolio: update") ? "저장" : msg.startsWith("portfolio: base") ? "기준가 자동 입력" : "파일 직접 올림";
+async function openRestore() {
+  if (!canEdit()) return;
+  const list = $("#versions"), view = $("#preview"), ok = $("#restoreOk");
+  list.replaceChildren(); view.textContent = "저장 기록을 불러오는 중…"; ok.disabled = true; picked = null;
+  $("#restoreDlg").showModal();
+  try {
+    const r = await gh(`commits?path=${PF_PATH}&sha=main&per_page=50`);
+    if (!r.ok) throw new Error(r.status);
+    (await r.json()).forEach((c, i) => list.append(el("option", {value: c.sha,
+      textContent: `${when(c.commit.committer.date)} · ${kind(c.commit.message)}${i ? "" : " (지금 저장돼 있는 것)"}`})));
+    view.textContent = list.length ? "위에서 시점을 누르면 그때의 내용이 보입니다." : "저장 기록이 없습니다.";
+  } catch (e) { view.textContent = `저장 기록을 불러오지 못했습니다 (${e.message}). 설정의 토큰을 확인해 주세요.`; }
+}
+async function preview() {
+  const sha = $("#versions").value, view = $("#preview"), ok = $("#restoreOk");
+  ok.disabled = true; picked = null; view.textContent = "불러오는 중…";
+  try {
+    const r = await gh(`contents/${PF_PATH}?ref=${sha}`, {headers: {Accept: "application/vnd.github.raw+json"}});
+    if (!r.ok) throw new Error(r.status);
+    const old = await r.json();
+    if ($("#versions").value !== sha) return;      // 그 사이 다른 시점을 눌렀음
+    picked = old;
+    view.replaceChildren(...["kr", "us"].map(m => {
+      const was = old.active.filter(x => x.market === m), now = pf.active.filter(x => x.market === m);
+      const only = (a, b) => a.filter(x => !b.some(y => y.ticker === x.ticker)).map(x => x.ticker);
+      const changed = was.filter(x => now.some(y => y.ticker === x.ticker && essence({active: [x], history: []}) !== essence({active: [y], history: []}))).map(x => x.ticker);
+      const moved = was.map(x => x.ticker).filter(t => now.some(y => y.ticker === t)).join() !== now.map(x => x.ticker).filter(t => was.some(y => y.ticker === t)).join();
+      const notes = [["다시 생기는 종목", only(was, now)], ["없어지는 종목", only(now, was)], ["내용이 바뀌는 종목", changed]]
+        .filter(x => x[1].length).map(x => `${x[0]}: ${x[1].join(", ")}`);
+      if (moved) notes.push("순서가 바뀜");
+      return el("p", {}, el("b", {textContent: `${MK[m]} ${was.length}개`}), el("div", {textContent: was.map(x => x.ticker).join(" → ")}),
+        el("div", {className: "warn", textContent: notes.join(" / ") || "지금 화면과 같음"}));
+    }));
+    ok.disabled = essence(old) === essence(pf);
+  } catch (e) { view.textContent = `불러오지 못했습니다 (${e.message}).`; }
+}
+// 화면에만 되살린다. '현재 변경내용 저장'을 눌러야 확정된다
+function restore() {
+  if (!picked) return;
+  if (isDirty() && !confirm("저장하지 않은 변경이 있습니다. 버리고 선택한 시점을 불러올까요?")) return;
+  pf = {active: copy(picked.active), history: copy(picked.history), updated: saved.updated};
+  $("#restoreDlg").close();
+  fixBases(); render();
+  toast("불러왔습니다. 확인한 뒤 '현재 변경내용 저장'을 눌러 주세요");
 }
 
 // ---------- 비밀번호: 토큰을 비밀번호로 암호화해 data/lock.json 에 둔다 ----------
@@ -495,6 +545,9 @@ $("#word").onclick = async () => {
   try { download(await buildWord(), fileName() + ".docx"); } catch (e) { alert(e.message); }
 };
 $("#save").onclick = push;
+$("#restore").onclick = openRestore;
+$("#versions").onchange = preview;
+$("#restoreOk").onclick = restore;
 $("#settings").onclick = () => $("#conf").showModal();
 $("#pwOk").onclick = unlock;
 $("#pw").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); unlock(); } };
