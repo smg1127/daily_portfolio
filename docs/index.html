@@ -5,71 +5,94 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ETF Daily Portfolio</title>
 <style>
-:root{--teal:#008c8c;--head:#fff5d9;--line:#cfcfcf}
+:root{--teal:#00807f;--ink:#1f2933;--sub:#66727f;--head:#fff5d9;--line:#e3e7ea}
 *{box-sizing:border-box}
-body{margin:0;font:13px/1.5 -apple-system,"Malgun Gothic",sans-serif;color:#222;background:#f6f7f7}
-header{background:#fff;border-bottom:3px solid var(--teal);padding:12px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-h1{font-size:20px;margin:0 8px 0 0}
-.brand{flex:1;min-width:260px}
-#status{color:#555;white-space:pre-line}
-#stamp{color:#666;font-size:12px;white-space:nowrap}
-button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+body{margin:0;font:13.5px/1.55 "Pretendard",-apple-system,"Malgun Gothic",sans-serif;color:var(--ink);background:#f3f5f6}
+header{background:#fff;border-top:4px solid var(--teal);border-bottom:1px solid var(--line);padding:20px 28px}
+.top{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}
+h1{font-size:24px;letter-spacing:-.3px;margin:0 0 14px}
+.mkt{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:14px;font-variant-numeric:tabular-nums}
+.tag{background:#e6f3f3;color:var(--teal);font-weight:700;font-size:12px;border-radius:4px;padding:1px 8px}
+.state{color:var(--sub)}
+.actions{display:flex;flex-direction:column;gap:10px;align-items:flex-end;margin-left:auto}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+#stamp{color:var(--sub);font-size:12.5px;white-space:nowrap;margin-right:4px}
+button{font:inherit;border:1px solid #cfd6dc;background:#fff;color:var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer}
+button:not(:disabled):hover{border-color:var(--teal)}
 button.main{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:700}
-button.small{padding:1px 7px;font-size:11px;white-space:nowrap}
-nav{padding:10px 20px 0;display:flex;gap:6px}
-nav button.on{background:#222;color:#fff}
-main{padding:12px 20px}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
-@media(max-width:1200px){.cols{grid-template-columns:1fr}}
-section{background:#fff;border-radius:8px;padding:12px;overflow-x:auto}
-h2{color:var(--teal);font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+button.small{padding:2px 9px;font-size:12px;white-space:nowrap;border-radius:6px}
+button:disabled{opacity:.45;cursor:default}
+#save:not(:disabled){background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
+#unsaved{position:sticky;top:0;z-index:5;background:#fff1e6;border-bottom:2px solid #e8590c;padding:10px 28px}
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:16px 28px 0}
+nav{display:flex;gap:6px}
+nav button.on{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+label.datebox{display:flex;align-items:center;gap:10px;margin:0}
+label.datebox select{width:auto;min-width:210px;background:#fff;padding:7px 10px}
+main{padding:16px 28px 32px}
+.past{background:#eef4ff;border:1px solid #c9dafc;border-radius:10px;padding:10px 16px;margin-bottom:14px}
+.past button{margin-left:12px;padding:3px 12px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:1500px){.cols{grid-template-columns:minmax(0,1fr)}}
+section{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;overflow-x:auto}
+h2{color:var(--teal);font-size:17px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center}
+h2 button{font-size:13px;font-weight:400}
 table{width:100%;border-collapse:collapse}
-th{background:var(--head);font-weight:600;white-space:nowrap}
-th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}
-td.name{font-weight:700;white-space:pre-line;min-width:105px}
-td.pt{text-align:left;font-size:11.5px;min-width:200px;white-space:pre-line}
-td.tools{width:82px;min-width:82px}td.tools button{margin:1px;min-width:34px}
+th{background:var(--head);font-weight:700;font-size:12.5px;white-space:nowrap;padding:9px 8px;border-bottom:2px solid #f0dfae}
+td{border-bottom:1px solid var(--line);padding:12px 8px;text-align:center;vertical-align:middle}
+.main-table tr:hover td{background:#fafcfc}
+td.name{font-weight:700;white-space:pre-line;min-width:142px;line-height:1.45;word-break:keep-all}
+td.date{color:var(--sub);font-size:12.5px}
+td.ret{font-weight:700;font-size:14.5px}
+td.pt{text-align:left;font-size:12.5px;line-height:1.65;color:#3b4651;min-width:220px}
+.bl{padding-left:11px;text-indent:-11px}
+td.tools{width:66px;min-width:66px;padding:8px 0}td.tools button{display:block;margin:4px auto}
 .clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
-.up{color:#c62828}.down{color:#1565c0}.new{color:var(--teal);font-weight:700}.warn{color:#b26a00;font-size:11px}
-dialog{border:0;border-radius:10px;width:min(560px,94vw);box-shadow:0 8px 40px #0004}
+.up{color:#c62828}.down{color:#1565c0}.new{color:var(--teal)}.warn{color:#b26a00;font-size:11px;font-weight:400}
+.grip{cursor:grab;touch-action:none;user-select:none;font-size:19px;color:#8a949e}
+tr.dragging td{background:var(--head)}
+body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
+dialog{border:0;border-radius:12px;width:min(560px,94vw);box-shadow:0 8px 40px #0004}
 label{display:block;margin:8px 0;font-weight:600}
-input,textarea,select{width:100%;font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;font-weight:400}
+input,textarea,select{width:100%;font:inherit;padding:7px;border:1px solid #cfd6dc;border-radius:8px;font-weight:400}
 .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
-.hint{font-weight:400;color:#666;font-size:12px}
+.hint{font-weight:400;color:var(--sub);font-size:12px}
 #info{color:var(--teal);font-weight:700}
 button.hit{display:block;width:100%;text-align:left;border-radius:0;border-width:0 0 1px}
 button.hit:hover{background:var(--head)}
 #toast{position:fixed;top:64px;right:20px;background:#2b2f36;color:#fff;padding:10px 16px;border-radius:8px;font-weight:700;z-index:9;box-shadow:0 4px 16px #0003}
-.grip{cursor:grab;touch-action:none;user-select:none;font-size:18px;color:#888;padding:2px 0}
-tr.dragging{background:var(--head);opacity:.85}
-body.sorting,body.sorting *{cursor:grabbing!important;user-select:none}
-#save:not(:disabled){background:#e8590c;border-color:#e8590c;color:#fff;font-weight:700}
-button:disabled{opacity:.45;cursor:default}
-#unsaved{position:sticky;top:0;z-index:5;background:#fff1e6;border-bottom:2px solid #e8590c;padding:8px 20px}
-.row2{flex-basis:100%;display:flex;gap:12px;justify-content:flex-end;margin-top:-4px}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">
-    <h1>ETF Daily Portfolio</h1>
-    <div id="status">불러오는 중…</div>
-  </div>
-  <span id="stamp"></span>
-  <button id="reload" title="게시된 최신 데이터를 다시 불러옵니다">↻ 새로고침</button>
-  <button id="word" class="main">하나형식(워드)</button>
-  <button id="settings">설정</button>
-  <div class="row2">
-    <button id="save" disabled>현재 변경내용 저장</button>
-    <button id="restore">이전 저장본으로 복구</button>
+  <div class="top">
+    <div>
+      <h1>ETF Daily Portfolio</h1>
+      <div id="status">불러오는 중…</div>
+    </div>
+    <div class="actions">
+      <div class="bar">
+        <span id="stamp"></span>
+        <button id="reload" title="게시된 최신 데이터를 다시 불러옵니다">↻ 새로고침</button>
+        <button id="word" class="main">하나형식(워드)</button>
+        <button id="settings">설정</button>
+      </div>
+      <div class="bar">
+        <button id="save" disabled>현재 변경내용 저장</button>
+        <button id="restore">이전 저장본으로 복구</button>
+      </div>
+    </div>
   </div>
 </header>
 <div id="unsaved" hidden>
   <b>저장하지 않은 변경이 있습니다.</b> 저장하려면 위의 <b>[현재 변경내용 저장]</b>을 누르세요.<br>
   창을 닫거나 새로 읽을 때 경고창이 뜨면 → 저장하려면 <b>[취소]</b>를 누른 뒤 <b>[현재 변경내용 저장]</b>, 저장하지 않으려면 <b>[나가기]</b>(또는 [새로고침])를 누르세요.
 </div>
-<nav><button data-tab="now" class="on">현재 포트폴리오</button><button data-tab="hist">편입·편출 이력</button></nav>
+<div class="toolbar">
+  <nav><button data-tab="now" class="on">현재 포트폴리오</button><button data-tab="hist">편입·편출 이력</button></nav>
+  <label class="datebox">기준일 <select id="date"></select></label>
+</div>
 <main id="view"></main>
 
 <dialog id="edit"><form method="dialog">

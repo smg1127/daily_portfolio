@@ -198,7 +198,16 @@ function nextBizDay(iso) {                                 // 주말·국내 휴
   return d.toISOString().slice(0, 10);
 }
 // 파일 이름 = 돌리는 날(한국시간)의 다음 영업일
-const fileName = () => "ETF_Portfolio_" + nextBizDay(today()).slice(5).replace("-", "");
+const fileName = () => "ETF_Portfolio_" + nextBizDay(viewDate || today()).slice(5).replace("-", "");
+// 지난 날짜 보기: viewDate 가 있으면 그 날 국내 마감 기준(미국은 그 전 거래일)
+let viewDate = null;
+const refKr = () => viewDate || krDay(), refToday = () => viewDate || today();
+const intradayNow = () => data.kr.intraday && refKr() === krDay();
+function itemsFor(m) {
+  if (!viewDate) return pf.active.filter(x => x.market === m);
+  // 그 날 보유 중이던 종목 = 편입일이 지났고 아직 편출되지 않은 것
+  return [...pf.active, ...pf.history].filter(x => x.market === m && x.date <= viewDate && (!x.out || x.out > viewDate));
+}
 
 // 작성일/편입일 D 에 대응하는 종가: 국내 = D 당일, 미국 = D 전 마지막 거래일
 function closeFor(m, ticker, D) {
@@ -247,17 +256,17 @@ function pct(base, last) {
 // 표 한 줄에 들어갈 값 (화면과 워드가 같이 사용)
 function rowOf(it) {
   // 국내 = 최신 거래일 종가, 미국 = 오늘 전 마지막 미국 거래일 종가
-  const prev = closeFor(it.market, it.ticker, it.market === "kr" ? krDay() : today());
+  const prev = closeFor(it.market, it.ticker, it.market === "kr" ? refKr() : refToday());
   // 편입일 종가가 아직 없으면(당일 장중 편입 등) 현재 값을 임시 기준가로 보여 준다
   const pending = it.base == null;
-  const base = pending ? closeFor(it.market, it.ticker, it.date > krDay() ? krDay() : it.date)?.price ?? null : it.base;
+  const base = pending ? closeFor(it.market, it.ticker, it.date > refKr() ? refKr() : it.date)?.price ?? null : it.base;
   // 기준가 날짜와 전일종가 날짜가 같으면 신규편입
   const baseDay = it.baseDate || (it.market === "kr" ? it.date : usDayBefore(it.date));
   const isNew = !!prev && baseDay >= prev.date;
   const e = data[it.market]?.etf[it.ticker];
   let warn = "";
   if (!prev) warn = !e ? "시세 없음: 티커를 확인하세요"
-    : `${dot(it.market === "kr" ? krDay() : usDayBefore(today()))} 종가가 아직 없습니다`;
+    : `${dot(it.market === "kr" ? refKr() : usDayBefore(refToday()))} 종가가 ${viewDate ? "데이터에 없습니다" : "아직 없습니다"}`;
   else if (it.baseDate) {
     const i = data[it.market].dates.indexOf(it.baseDate);
     const now = i >= 0 ? e.c[i] : null;
@@ -270,36 +279,51 @@ function rowOf(it) {
           ret: isNew ? "신규편입" : pct(base, prev?.price), points: (it.point || "").split("\n").map(s => s.replace(/^\s*[•·\-]\s*/, "").trim()).filter(Boolean), warn};
 }
 
+const WEEK = "일월화수목금토";
+const pretty = d => `${dot(d)} (${WEEK[new Date(d + "T00:00:00Z").getUTCDay()]})`;
+function fillDates() {
+  const box = $("#date"), past = data.kr.dates.filter(d => d < today()).reverse();
+  if (viewDate && !past.includes(viewDate)) viewDate = null;
+  box.replaceChildren(el("option", {value: "", textContent: "최신"}), ...past.map(d => el("option", {value: d, textContent: pretty(d) + " 마감"})));
+  box.value = viewDate || "";
+}
+const line = (name, date, state) => el("div", {className: "mkt"}, el("span", {className: "tag", textContent: name}), pretty(date), el("span", {className: "state", textContent: state}));
 function render() {
   updateSave();
   const view = $("#view"); view.replaceChildren();
   if (!data.kr) { view.textContent = "시세 데이터가 아직 없습니다. GitHub의 Actions 탭에서 Update prices를 all로 한 번 실행해 주세요."; return; }
-  const usDay = usDayBefore(today());
-  const usLast = data.us?.dates.includes(usDay) ? usDay : `${usDay} (누락)`;
-  $("#status").textContent = `국내 ${krDay()} ${data.kr.intraday ? "장중 현재가" : "종가"}\n미국 ${usLast} 종가`;
+  fillDates();
+  const usDay = usDayBefore(refToday());
+  $("#status").replaceChildren(line("국내", refKr(), intradayNow() ? "장중 현재가" : "종가"),
+    line("미국", usDay, data.us?.dates.includes(usDay) ? "종가" : "종가 누락"));
   const at = [data.kr.generated_at, data.us?.generated_at].filter(Boolean).sort().at(-1);   // 가장 최근에 값이 바뀐 시각
   $("#stamp").textContent = `갱신 ${at.slice(0, 10).replaceAll("-", ".")} ${at.slice(11, 16)} (KST)`;
   if (tab === "hist") return renderHist(view);
+  if (viewDate) view.append(el("div", {className: "past"},
+    el("b", {textContent: `${pretty(viewDate)} 마감 기준 지난 자료`}), " · 보기 전용. ‘하나형식(워드)’로 이 날짜 파일을 받을 수 있습니다. 투자 포인트와 순서는 현재 저장된 내용입니다.",
+    el("button", {textContent: "최신으로 돌아가기", onclick: () => { viewDate = null; render(); }})));
   const cols = el("div", {className: "cols"});
   for (const m of ["kr", "us"]) {
-    const t = el("table");
-    t.append(el("tr", {}, ...["종목", "편입일", "기준가", "전일종가", "수익률", "투자 포인트", ""].map(h => el("th", {textContent: h}))));
-    for (const it of pf.active.filter(x => x.market === m)) {
+    const t = el("table", {className: "main-table"});
+    t.append(el("tr", {}, ...["종목", "편입일", "기준가", "전일종가", "수익률", "투자 포인트", ...(viewDate ? [] : [""])].map(h => el("th", {textContent: h}))));
+    const items = itemsFor(m);
+    for (const it of items) {
       const r = rowOf(it);
-      const pt = el("div", {className: "clamp", textContent: r.points.map(p => "• " + p).join("\n"), title: "눌러서 펼치기"});
+      const pt = el("div", {className: "clamp", title: "눌러서 펼치기"}, ...r.points.map(p => el("div", {className: "bl", textContent: "• " + p})));
       pt.onclick = () => pt.classList.toggle("clamp");
       const cls = r.ret === "신규편입" ? "new" : r.ret.startsWith("-") ? (r.ret === "-" ? "" : "down") : "up";
       t.append(el("tr", {pfItem: it},
         el("td", {className: "name"}, r.name, ...(r.warn ? [el("div", {className: "warn", textContent: r.warn})] : [])),
-        el("td", {className: "num", textContent: r.date}), el("td", {className: "num", textContent: r.base}),
-        el("td", {className: "num", textContent: r.prev}), el("td", {className: "num " + cls, textContent: r.ret}),
+        el("td", {className: "num date", textContent: r.date}), el("td", {className: "num", textContent: r.base}),
+        el("td", {className: "num", textContent: r.prev}), el("td", {className: "num ret " + cls, textContent: r.ret}),
         el("td", {className: "pt"}, pt),
-        el("td", {className: "tools"},
-                     el("div", {className: "grip", textContent: "☰", title: "끌어서 순서 바꾸기", onpointerdown: e => drag(e, it.market)}),
-                     el("button", {className: "small", textContent: "수정", onclick: () => openEdit(m, it)}),
-                     el("button", {className: "small", textContent: "편출", onclick: () => remove(it)}))));
+        ...(viewDate ? [] : [el("td", {className: "tools"},
+          el("div", {className: "grip", textContent: "☰", title: "끌어서 순서 바꾸기", onpointerdown: e => drag(e, it.market)}),
+          el("button", {className: "small", textContent: "수정", onclick: () => openEdit(m, it)}),
+          el("button", {className: "small", textContent: "편출", onclick: () => remove(it)}))])));
     }
-    cols.append(el("section", {}, el("h2", {}, MK[m], el("button", {textContent: "+ 종목 편입", onclick: () => openEdit(m)})), t));
+    cols.append(el("section", {}, el("h2", {}, MK[m], viewDate ? "" : el("button", {className: "add", textContent: "+ 종목 편입", onclick: () => openEdit(m)})), t,
+      ...(items.length ? [] : [el("p", {className: "hint", textContent: "이 날짜에는 편입된 종목이 없습니다."})])));
   }
   view.append(cols);
 }
@@ -486,7 +510,7 @@ async function buildWord() {
     const row = kids(t, "tr")[1]; return row && textOf(kids(row, "tc")[0]).trim() === "종목";
   });
   if (tables.length !== 2) throw new Error("양식에서 국내·Global 표를 찾지 못했습니다.");
-  ["kr", "us"].forEach((m, n) => fillTable(tables[n], pf.active.filter(x => x.market === m)));
+  ["kr", "us"].forEach((m, n) => fillTable(tables[n], itemsFor(m)));
   zip.file("word/document.xml", new XMLSerializer().serializeToString(xml));
   return zip.generateAsync({type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
 }
@@ -540,13 +564,14 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 });
 $("#word").onclick = async () => {
     if (!data.kr || !data.us) return alert("시세 데이터가 없습니다.");
-  const issues = pf.active.filter(it => rowOf(it).warn).map(it => `${it.ticker}: ${rowOf(it).warn}`);
+  const issues = [...itemsFor("kr"), ...itemsFor("us")].filter(it => rowOf(it).warn).map(it => `${it.ticker}: ${rowOf(it).warn}`);
   if (isDirty()) issues.push("저장하지 않은 변경이 워드에 반영됩니다.");
-  if (data.kr.intraday) issues.push("국내는 장중 현재가입니다 (확정 종가 아님).");
+  if (intradayNow()) issues.push("국내는 장중 현재가입니다 (확정 종가 아님).");
   if (issues.length && !confirm(issues.join("\n") + "\n\n그래도 내려받을까요?")) return;
   try { download(await buildWord(), fileName() + ".docx"); } catch (e) { alert(e.message); }
 };
 $("#save").onclick = push;
+$("#date").onchange = e => { viewDate = e.target.value || null; render(); };
 $("#restore").onclick = openRestore;
 $("#versions").onchange = preview;
 $("#restoreOk").onclick = restore;
