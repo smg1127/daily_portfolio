@@ -387,6 +387,14 @@ function openEdit(market, item, from) {
   const dlg = $("#edit"); dlg.returnValue = "";
   $("#fTicker").oninput = () => suggest(market);
   suggest(market);
+  // 미국 ETF는 티커 말고 설명까지 적어야 저장된다 (국내는 비우면 자동)
+  const box = $("#fName");
+  box.setCustomValidity("");
+  box.oninput = () => box.setCustomValidity("");
+  $("#edit button.main").onclick = () => {
+    const desc = box.value.toUpperCase().replace($("#fTicker").value.trim().toUpperCase(), "").replace(/[()\s]/g, "");
+    box.setCustomValidity(market === "us" && !desc ? "미국 ETF는 종목 표시명에 괄호 설명까지 적어 주세요. 예) 첫 줄 MAGS, 둘째 줄 (미국 매그니피센트7)" : "");
+  };
   dlg.onclose = () => {
     if (dlg.returnValue !== "ok") return;
     const ticker = $("#fTicker").value.trim().toUpperCase(), date = $("#fDate").value;
@@ -394,6 +402,7 @@ function openEdit(market, item, from) {
     if (item && !now) return alert("그 사이 목록이 바뀌었습니다. 다시 시도해 주세요.");
     if (pf.active.some(x => x !== now && x.market === market && x.ticker === ticker)) return alert("이미 편입된 종목입니다.");
     const next = {market, ticker, date, name: $("#fName").value.trim(), point: $("#fPoint").value.trim()};
+    if (market === "us" && !next.name.toUpperCase().includes(ticker)) next.name = `${ticker}\n${next.name}`;   // 설명만 적었으면 티커를 첫 줄에 붙인다
     const base = $("#fBase").value;
     const same = item && item.ticker === ticker && item.date === date && String(item.base ?? "") === base;
     if (same) Object.assign(next, {base: item.base, baseDate: item.baseDate});
