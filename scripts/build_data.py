@@ -119,12 +119,19 @@ def build_us(full):
         raise RuntimeError("야후 접속 실패")
     dates = sorted(spy)[-KEEP:]
     old = load("us.json")
-    if not full and old and old["dates"][-1] == dates[-1] and old.get("complete"):
-        print(f"[미국] 이미 최신({dates[-1]})")
+    if not full and old and old.get("complete") and set(dates[-5:]) <= set(old["dates"]):
+        print(f"[미국] 이미 최신({old['dates'][-1]})")
         return
     names = us_list()
     with ThreadPoolExecutor(8) as ex:
         hist = dict(zip(names, ex.map(us_chart, names)))
+    # 야후가 어떤 날짜를 잠깐 빠뜨려도, 이미 받아 둔 종가는 지우지 않는다
+    if old:
+        dates = sorted(set(dates) | set(old["dates"]))[-KEEP:]
+        for s, h in hist.items():
+            for d, c in zip(old["dates"], old["etf"].get(s, {}).get("c", [])):
+                if c is not None:
+                    h.setdefault(d, c)
     etf = {s: {"n": names[s], "c": [h.get(d) for d in dates]} for s, h in hist.items() if h}
     have = sum(v["c"][-1] is not None for v in etf.values())
     if len(etf) < len(names) * 0.7:
